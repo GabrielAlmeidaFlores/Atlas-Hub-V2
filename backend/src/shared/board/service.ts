@@ -1,8 +1,11 @@
+import { randomBytes } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { ValidationError } from '../http/validators.js';
 import { buildDefaultDashboard, evaluateDashboard } from './metrics/engine.js';
 import { validateDashboardReferences } from './metrics/validation.js';
 import type { BoardMetricsDashboard, BoardMetricsQuery, BoardMetricsResponse } from './metrics/types.js';
+import type { BoardIntegration, BoardIntegrationRecord } from './integration-types.js';
+import { assertPublicWebhookUrl, WebhookResolutionError } from './webhook-url.js';
 import { BoardConflictError, BoardForbiddenError, BoardNotFoundError } from './errors.js';
 import { createLogger } from '../core/logger.js';
 import type {
@@ -32,7 +35,9 @@ import type {
   BoardCreateInput,
   BoardUpdateInput,
   CardCreateInput,
+  CardMoveBatchInput,
   CardMoveInput,
+  CardReorderInput,
   CardUpdateInput,
   ColumnCreateInput,
   ColumnUpdateInput,
@@ -41,6 +46,8 @@ import type {
   TemplateCreateInput,
   TemplateFieldInput,
   TemplateUpdateInput,
+  BoardIntegrationCreateInput,
+  BoardIntegrationUpdateInput,
 } from './validation.js';
 
 const DEFAULT_COLUMNS = [
@@ -52,6 +59,7 @@ const DEFAULT_COLUMNS = [
   { name: 'Perdido', color: 'rose' },
 ] as const;
 const DEFAULT_TEMPLATE_NAME = 'Lead';
+const MAX_CARD_FIELD_BYTES = 180 * 1024;
 const DEFAULT_TEMPLATE_FIELDS: readonly Omit<BoardTemplateField, 'fieldId'>[] = [
   { label: 'Empresa', type: 'text', required: false, position: 0 },
   { label: 'Telefone', type: 'phone', required: false, position: 1 },
@@ -117,6 +125,29 @@ function isCard(item: BoardItemRecord): item is BoardCardRecord {
   return item.itemKey.startsWith('CARD#');
 }
 
+function isIntegration(item: BoardItemRecord): item is BoardIntegrationRecord {
+  return item.itemKey.startsWith('INTEGRATION#');
+}
+
+function integrationKey(integrationId: string): string {
+  return `INTEGRATION#${integrationId}`;
+}
+
+function compareCardsByPin(a: { readonly pinned?: boolean; readonly position: number }, b: { readonly pinned?: boolean; readonly position: number }): number {
+  return (Number(b.pinned === true) - Number(a.pinned === true)) || (a.position - b.position);
+}
+
+async function assertIntegrationUrl(url: string): Promise<void> {
+  try {
+    await assertPublicWebhookUrl(url);
+  } catch (err) {
+    if (err instanceof WebhookResolutionError) {
+      throw new ValidationError([{ field: 'url', message: err.message }]);
+    }
+    throw err;
+  }
+}
+
 function sortByPosition<T extends { readonly position: number }>(items: readonly T[]): T[] {
   return [...items].sort((a, b) => a.position - b.position);
 }
@@ -140,6 +171,11 @@ function historyEntry(
     ...(userEmail.trim().length > 0 ? { userEmail: normalizeEmail(userEmail) } : {}),
     createdAt,
   };
+}
+
+function withoutIntegrationKey(record: BoardIntegrationRecord): BoardIntegration {
+  const { itemKey: _itemKey, ...integration } = record;
+  return integration;
 }
 
 function withoutItemKey<T extends { readonly itemKey: string }>(record: T): Omit<T, 'itemKey'> {
@@ -304,7 +340,7 @@ export class BoardService {
   async createColumn(boardId: string, input: ColumnCreateInput): Promise<BoardColumn> {
     await this.requireBoard(boardId);
     const items = await this.repository.listItems(boardId);
-    const columns = items.filter(isColumn);
+    const columns = items.filter(isColumn).filter((column) => column.archivedAt === undefined);
     const timestamp = now();
     const column: BoardColumnRecord = {
       boardId,
@@ -325,7 +361,7 @@ export class BoardService {
   async updateColumn(boardId: string, columnId: string, input: ColumnUpdateInput): Promise<BoardColumn> {
     await this.requireBoard(boardId);
     const items = await this.repository.listItems(boardId);
-    const columns = sortByPosition(items.filter(isColumn));
+    const columns = sortByPosition(items.filter(isColumn).filter((column) => column.archivedAt === undefined));
     const current = columns.find((column) => column.columnId === columnId);
     if (current === undefined) throw new BoardNotFoundError('Coluna não encontrada');
 
@@ -371,6 +407,38 @@ export class BoardService {
     await this.repository.deleteItem(boardId, column.itemKey);
     await this.replaceNotificationRules(boardId, (rules) => rules.filter((rule) => rule.columnId !== columnId));
     await this.touchBoard(boardId, now());
+  }
+
+  async archiveColumn(boardId: string, columnId: string): Promise<BoardColumn> {
+    await this.requireBoard(boardId);
+    const items = await this.repository.listItems(boardId);
+    const column = items.filter(isColumn).find((item) => item.columnId === columnId && item.archivedAt === undefined);
+    if (column === undefined) throw new BoardNotFoundError('Coluna não encontrada');
+    const timestamp = now();
+    const updated = await this.repository.updateItem(boardId, column.itemKey, {
+      archivedAt: timestamp,
+      updatedAt: timestamp,
+    });
+    if (updated === null) throw new BoardNotFoundError('Coluna não encontrada');
+    await this.touchBoard(boardId, timestamp);
+    return updated as BoardColumnRecord;
+  }
+
+  async unarchiveColumn(boardId: string, columnId: string): Promise<BoardColumn> {
+    await this.requireBoard(boardId);
+    const items = await this.repository.listItems(boardId);
+    const column = items.filter(isColumn).find((item) => item.columnId === columnId && item.archivedAt !== undefined);
+    if (column === undefined) throw new BoardNotFoundError('Coluna não encontrada');
+    const restored = await this.repository.removeItemFields(boardId, column.itemKey, ['archivedAt']);
+    if (restored === null) throw new BoardNotFoundError('Coluna não encontrada');
+    const timestamp = now();
+    const position = items.filter(isColumn)
+      .filter((item) => item.archivedAt === undefined)
+      .reduce((max, item) => Math.max(max, item.position), -1) + 1;
+    const updated = await this.repository.updateItem(boardId, column.itemKey, { updatedAt: timestamp, position });
+    if (updated === null) throw new BoardNotFoundError('Coluna não encontrada');
+    await this.touchBoard(boardId, timestamp);
+    return updated as BoardColumnRecord;
   }
 
   async createLabel(boardId: string, input: LabelCreateInput): Promise<BoardLabel> {
@@ -463,17 +531,27 @@ export class BoardService {
     const items = await this.repository.listItems(boardId);
     const template = items.filter(isTemplate).find((item) => item.templateId === templateId);
     if (template === undefined) throw new BoardNotFoundError('Template não encontrado');
-    if (items.filter(isCard).some((card) => card.templateId === templateId && card.archivedAt === undefined && card.removedAt === undefined)) {
+    const archivedColumnIds = new Set(items.filter(isColumn).filter((column) => column.archivedAt !== undefined).map((column) => column.columnId));
+    const cards = items.filter(isCard);
+    if (cards.some((card) => card.templateId === templateId && card.archivedAt === undefined && card.removedAt === undefined && !archivedColumnIds.has(card.columnId))) {
       throw new BoardConflictError('Template em uso por cards; edite-o ou remova o template dos cards');
     }
+    const timestamp = now();
+    await Promise.all(cards
+      .filter((card) => card.templateId === templateId && archivedColumnIds.has(card.columnId))
+      .map((card) => this.repository.updateItem(boardId, card.itemKey, {
+        templateId: null,
+        fieldValues: {},
+        updatedAt: timestamp,
+      })));
     await this.repository.deleteItem(boardId, template.itemKey);
-    await this.touchBoard(boardId, now());
+    await this.touchBoard(boardId, timestamp);
   }
 
   async createCard(boardId: string, input: CardCreateInput, userId: string, userEmail = ''): Promise<BoardCard> {
     const board = await this.requireBoard(boardId);
     const items = await this.repository.listItems(boardId);
-    const column = items.filter(isColumn).find((item) => item.columnId === input.columnId);
+    const column = items.filter(isColumn).find((item) => item.columnId === input.columnId && item.archivedAt === undefined);
     if (column === undefined) throw fieldError('columnId', 'Coluna inválida');
     const template = input.templateId === undefined
       ? undefined
@@ -555,6 +633,9 @@ export class BoardService {
         changes.push('Responsáveis atualizados');
       }
     }
+    if (input.pinned !== undefined && input.pinned !== (card.pinned === true)) {
+      changes.push(input.pinned ? 'Card fixado' : 'Card desafixado');
+    }
     if (JSON.stringify(fieldValues) !== JSON.stringify(card.fieldValues)) {
       changes.push('Campos do template atualizados');
     }
@@ -569,6 +650,7 @@ export class BoardService {
       fieldValues,
       labelIds: nextLabelIds,
       ...(assigneeEmails !== undefined ? { assigneeEmails } : {}),
+      ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
       ...(history !== undefined ? { history } : {}),
       updatedAt: timestamp,
       updatedBy: userId,
@@ -583,13 +665,12 @@ export class BoardService {
     const items = await this.repository.listItems(boardId);
     const card = items.filter(isCard).find((item) => item.cardId === cardId);
     if (card === undefined || card.archivedAt !== undefined || card.removedAt !== undefined) throw new BoardNotFoundError('Card não encontrado');
-    const column = items.filter(isColumn).find((item) => item.columnId === input.columnId);
+    const column = items.filter(isColumn).find((item) => item.columnId === input.columnId && item.archivedAt === undefined);
     if (column === undefined) throw fieldError('columnId', 'Coluna inválida');
     const previousColumn = items.filter(isColumn).find((item) => item.columnId === card.columnId);
     const timestamp = now();
-    const target = sortByPosition(
-      items.filter(isCard).filter((item) => item.columnId === input.columnId && item.cardId !== cardId && item.archivedAt === undefined && item.removedAt === undefined),
-    );
+    const target = [...items.filter(isCard).filter((item) => item.columnId === input.columnId && item.cardId !== cardId && item.archivedAt === undefined && item.removedAt === undefined)]
+      .sort(compareCardsByPin);
     const index = Math.max(0, Math.min(input.position, target.length));
     target.splice(index, 0, card);
     await Promise.all(target.map((item, position) => {
@@ -620,6 +701,74 @@ export class BoardService {
     });
     if (updated === null) throw new BoardNotFoundError('Card não encontrado');
     return updated as BoardCardRecord;
+  }
+
+  async moveCards(boardId: string, input: CardMoveBatchInput, userId: string, userEmail = ''): Promise<void> {
+    await this.requireBoard(boardId);
+    const items = await this.repository.listItems(boardId);
+    const targetColumn = items.filter(isColumn).find((item) => item.columnId === input.columnId && item.archivedAt === undefined);
+    if (targetColumn === undefined) throw fieldError('columnId', 'Coluna inválida');
+    const unique = new Set(input.cardIds);
+    if (unique.size !== input.cardIds.length) throw fieldError('cardIds', 'Lista de cards inválida');
+    const cardsById = new Map(items.filter(isCard).map((card) => [card.cardId, card]));
+    const selected = input.cardIds.map((cardId) => cardsById.get(cardId));
+    if (selected.some((card) => card === undefined || card.archivedAt !== undefined || card.removedAt !== undefined)) {
+      throw fieldError('cardIds', 'Lista de cards inválida');
+    }
+    const selectedCards = selected as BoardCardRecord[];
+    const targetCards = items.filter(isCard).filter((card) => card.columnId === input.columnId && !unique.has(card.cardId) && card.archivedAt === undefined && card.removedAt === undefined);
+    const startPosition = targetCards.reduce((max, card) => Math.max(max, card.position), -1) + 1;
+    const timestamp = now();
+    const ordered = [...selectedCards].sort(compareCardsByPin);
+    const updates = ordered.map((card, index) => {
+      const previousColumn = items.filter(isColumn).find((column) => column.columnId === card.columnId);
+      const history = this.appendCardHistory(card, historyEntry(
+        'moved',
+        `Card movido de “${previousColumn?.name ?? 'coluna anterior'}” para “${targetColumn.name}”`,
+        userId,
+        userEmail,
+        timestamp,
+      ));
+      return {
+        itemKey: card.itemKey,
+        columnId: input.columnId,
+        position: startPosition + index,
+        history,
+      };
+    });
+    await this.repository.transactMoveCards(boardId, updates, userId, timestamp);
+    await this.touchBoard(boardId, timestamp);
+  }
+
+  async reorderCards(boardId: string, input: CardReorderInput, userId: string): Promise<void> {
+    await this.requireBoard(boardId);
+    const items = await this.repository.listItems(boardId);
+    const column = items.filter(isColumn).find((item) => item.columnId === input.columnId && item.archivedAt === undefined);
+    if (column === undefined) throw fieldError('columnId', 'Coluna inválida');
+    const cards = items.filter(isCard).filter((card) => card.columnId === input.columnId && card.archivedAt === undefined && card.removedAt === undefined);
+    const unique = new Set(input.cardIds);
+    if (unique.size !== input.cardIds.length || cards.length !== input.cardIds.length) {
+      throw fieldError('cardIds', 'Lista de cards inválida');
+    }
+    const byId = new Map(cards.map((card) => [card.cardId, card]));
+    if (input.cardIds.some((cardId) => !byId.has(cardId))) {
+      throw fieldError('cardIds', 'Lista de cards inválida');
+    }
+    const timestamp = now();
+    for (let offset = 0; offset < input.cardIds.length; offset += 25) {
+      const batch = input.cardIds.slice(offset, offset + 25);
+      await Promise.all(batch.map((cardId, index) => {
+        const position = offset + index;
+        const card = byId.get(cardId);
+        if (card === undefined || card.position === position) return Promise.resolve();
+        return this.repository.updateItem(boardId, card.itemKey, {
+          position,
+          updatedAt: timestamp,
+          updatedBy: userId,
+        });
+      }));
+    }
+    await this.touchBoard(boardId, timestamp);
   }
 
   async deleteCardPermanent(boardId: string, cardId: string, userId: string, userEmail = ''): Promise<BoardCard> {
@@ -654,6 +803,131 @@ export class BoardService {
     if (updated === null) throw new BoardNotFoundError('Card não encontrado');
     await this.touchBoard(boardId, timestamp);
     return updated as BoardCardRecord;
+  }
+
+  async listIntegrations(boardId: string, actor: BoardActor): Promise<readonly BoardIntegration[]> {
+    await this.assertBoardAccess(boardId, actor, 'manage');
+    return this.listIntegrationsInternal(boardId);
+  }
+
+  async listIntegrationsInternal(boardId: string): Promise<readonly BoardIntegration[]> {
+    const items = await this.repository.listItems(boardId);
+    return items.filter(isIntegration).map((item) => withoutIntegrationKey(item) as BoardIntegration);
+  }
+
+  async getIntegrationInternal(boardId: string, integrationId: string): Promise<BoardIntegration | null> {
+    const items = await this.repository.listItems(boardId);
+    const item = items.filter(isIntegration).find((entry) => entry.integrationId === integrationId);
+    return item === undefined ? null : withoutIntegrationKey(item) as BoardIntegration;
+  }
+
+  async createIntegration(boardId: string, input: BoardIntegrationCreateInput, actor: BoardActor): Promise<BoardIntegration> {
+    await this.assertBoardAccess(boardId, actor, 'manage');
+    await assertIntegrationUrl(input.url);
+    const items = await this.repository.listItems(boardId);
+    const timestamp = now();
+    const integration: BoardIntegrationRecord = {
+      boardId,
+      integrationId: uuidv4(),
+      name: input.name,
+      type: 'webhook',
+      enabled: input.enabled ?? true,
+      url: input.url,
+      secret: randomBytes(32).toString('hex'),
+      events: input.events,
+      filters: {
+        columnIds: input.filters?.columnIds ?? [],
+        labelIds: input.filters?.labelIds ?? [],
+      },
+      include: {
+        cardFields: input.include?.cardFields ?? false,
+        fieldIds: input.include?.fieldIds ?? [],
+        labels: input.include?.labels ?? false,
+        assignees: input.include?.assignees ?? false,
+        description: input.include?.description ?? false,
+        changedFields: input.include?.changedFields ?? false,
+        fileLinks: input.include?.fileLinks ?? false,
+      },
+      createdAt: timestamp,
+      createdBy: normalizeEmail(actor.email),
+      updatedAt: timestamp,
+      itemKey: '',
+    };
+    const normalized = this.validateIntegration(integration, items);
+    await this.repository.putItem({ ...normalized, itemKey: integrationKey(normalized.integrationId) });
+    return withoutIntegrationKey(normalized as BoardIntegrationRecord) as BoardIntegration;
+  }
+
+  async updateIntegration(
+    boardId: string,
+    integrationId: string,
+    input: BoardIntegrationUpdateInput,
+    actor: BoardActor,
+  ): Promise<BoardIntegration> {
+    await this.assertBoardAccess(boardId, actor, 'manage');
+    if (input.url !== undefined) await assertIntegrationUrl(input.url);
+    const items = await this.repository.listItems(boardId);
+    const current = items.filter(isIntegration).find((entry) => entry.integrationId === integrationId);
+    if (current === undefined) throw new BoardNotFoundError('Integração não encontrada');
+    const next: BoardIntegrationRecord = {
+      ...current,
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.url !== undefined ? { url: input.url } : {}),
+      ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+      ...(input.events !== undefined ? { events: input.events } : {}),
+      ...(input.filters !== undefined ? {
+        filters: {
+          columnIds: input.filters.columnIds ?? current.filters.columnIds,
+          labelIds: input.filters.labelIds ?? current.filters.labelIds,
+        },
+      } : {}),
+      ...(input.include !== undefined ? {
+        include: {
+          cardFields: input.include.cardFields ?? current.include.cardFields,
+          fieldIds: input.include.fieldIds ?? current.include.fieldIds,
+          labels: input.include.labels ?? current.include.labels,
+          assignees: input.include.assignees ?? current.include.assignees,
+          description: input.include.description ?? current.include.description,
+          changedFields: input.include.changedFields ?? current.include.changedFields,
+          fileLinks: input.include.fileLinks ?? current.include.fileLinks,
+        },
+      } : {}),
+      updatedAt: now(),
+    };
+    const normalized = this.validateIntegration(next, items);
+    const updated = await this.repository.updateItem(boardId, current.itemKey, {
+      name: normalized.name,
+      url: normalized.url,
+      enabled: normalized.enabled,
+      events: normalized.events,
+      filters: normalized.filters,
+      include: normalized.include,
+      updatedAt: normalized.updatedAt,
+    });
+    if (updated === null) throw new BoardNotFoundError('Integração não encontrada');
+    return withoutIntegrationKey(updated as BoardIntegrationRecord) as BoardIntegration;
+  }
+
+  async deleteIntegration(boardId: string, integrationId: string, actor: BoardActor): Promise<void> {
+    await this.assertBoardAccess(boardId, actor, 'manage');
+    const items = await this.repository.listItems(boardId);
+    const current = items.filter(isIntegration).find((entry) => entry.integrationId === integrationId);
+    if (current === undefined) throw new BoardNotFoundError('Integração não encontrada');
+    await this.repository.deleteItem(boardId, current.itemKey);
+  }
+
+  async updateIntegrationLastDelivery(
+    boardId: string,
+    integrationId: string,
+    lastDelivery: BoardIntegration['lastDelivery'],
+  ): Promise<void> {
+    const items = await this.repository.listItems(boardId);
+    const current = items.filter(isIntegration).find((entry) => entry.integrationId === integrationId);
+    if (current === undefined) return;
+    await this.repository.updateItem(boardId, current.itemKey, {
+      ...(lastDelivery !== undefined ? { lastDelivery } : {}),
+      updatedAt: now(),
+    });
   }
 
   async assertBoardAccess(
@@ -731,6 +1005,33 @@ export class BoardService {
         recipientEmails: rule.recipientEmails.filter((recipient) => normalizeEmail(recipient) !== normalized),
       }))
       .filter((rule) => rule.recipientEmails.length > 0));
+  }
+
+  private validateIntegration(integration: BoardIntegration, items: readonly BoardItemRecord[]): BoardIntegration {
+    const columns = new Set(items.filter(isColumn).map((column) => column.columnId));
+    const labels = new Set(items.filter(isLabel).map((label) => label.labelId));
+    const fields = new Map(items.filter(isTemplate).flatMap((template) => template.fields.map((field) => [field.fieldId, field] as const)));
+    if (new Set(integration.events).size !== integration.events.length) {
+      throw fieldError('events', 'Evento duplicado');
+    }
+    for (const columnId of integration.filters.columnIds) {
+      if (!columns.has(columnId)) throw fieldError('filters.columnIds', 'Coluna inválida');
+    }
+    for (const labelId of integration.filters.labelIds) {
+      if (!labels.has(labelId)) throw fieldError('filters.labelIds', 'Label inválida');
+    }
+    for (const fieldId of integration.include.fieldIds) {
+      const field = fields.get(fieldId);
+      if (field === undefined) throw fieldError('include.fieldIds', 'Campo inválido');
+    }
+    const hasFileField = integration.include.fieldIds.some((fieldId) => {
+      const field = fields.get(fieldId);
+      return field?.type === 'file' || field?.type === 'files';
+    });
+    if (integration.include.fileLinks && !hasFileField) {
+      throw fieldError('include.fileLinks', 'Selecione ao menos um campo de arquivo');
+    }
+    return integration;
   }
 
   private validateNotificationRules(
@@ -932,6 +1233,9 @@ export class BoardService {
       }
       result[field.fieldId] = value;
     }
+    if (Buffer.byteLength(JSON.stringify(result), 'utf8') > MAX_CARD_FIELD_BYTES) {
+      throw fieldError('fieldValues', 'Campos do card excedem o limite de 180 KB');
+    }
     return result;
   }
 
@@ -940,12 +1244,15 @@ export class BoardService {
     items: readonly BoardItemRecord[],
     accessRole?: BoardAccessRole,
   ): BoardView {
-    const columns = sortByPosition(items.filter(isColumn)).map(withoutItemKey);
+    const columns = sortByPosition(items.filter(isColumn).filter((column) => column.archivedAt === undefined)).map(withoutItemKey);
+    const archivedColumns = sortByPosition(items.filter(isColumn).filter((column) => column.archivedAt !== undefined)).map(withoutItemKey);
+    const activeColumnIds = new Set(columns.map((column) => column.columnId));
     const labels = [...items.filter(isLabel)].sort((a, b) => a.name.localeCompare(b.name)).map(withoutItemKey);
     const templates = [...items.filter(isTemplate)].sort((a, b) => a.name.localeCompare(b.name)).map(withoutItemKey);
-    const cards = sortByPosition(
-      items.filter(isCard).filter((card) => card.archivedAt === undefined && card.removedAt === undefined),
-    ).map(withoutItemKey);
-    return { board, columns, labels, templates, cards, ...(accessRole !== undefined ? { accessRole } : {}) };
+    const cards = items.filter(isCard)
+      .filter((card) => card.archivedAt === undefined && card.removedAt === undefined && activeColumnIds.has(card.columnId))
+      .sort(compareCardsByPin)
+      .map(withoutItemKey);
+    return { board, columns, archivedColumns, labels, templates, cards, ...(accessRole !== undefined ? { accessRole } : {}) };
   }
 }

@@ -7,7 +7,8 @@ import { extractCardStreamEvent } from '../shared/board/notification-event.js';
 import { notificationRecipients } from '../shared/board/notification-recipients.js';
 import { buildBoardNotificationMessage, type BoardNotificationMessage } from '../shared/board/notification-message.js';
 import type { BoardView } from '../shared/board/types.js';
-import { BOARD_NOTIFICATION_QUEUE_URL } from '../shared/core/env.js';
+import { BOARD_NOTIFICATION_QUEUE_URL, BOARD_INTEGRATION_QUEUE_URL } from '../shared/core/env.js';
+import { buildBoardIntegrationMessage, matchesIntegration } from '../shared/board/integration-message.js';
 import { createLogger } from '../shared/core/logger.js';
 
 const sqs = new SQSClient({ region: process.env['AWS_REGION'] ?? 'sa-east-1' });
@@ -59,12 +60,31 @@ async function sendMessages(messages: readonly BoardNotificationMessage[]): Prom
   }
 }
 
+async function sendIntegrationMessages(messages: readonly ReturnType<typeof buildBoardIntegrationMessage>[]): Promise<void> {
+  if (messages.length === 0 || BOARD_INTEGRATION_QUEUE_URL.length === 0) return;
+  for (let offset = 0; offset < messages.length; offset += 10) {
+    const chunk = messages.slice(offset, offset + 10);
+    const result = await sqs.send(new SendMessageBatchCommand({
+      QueueUrl: BOARD_INTEGRATION_QUEUE_URL,
+      Entries: chunk.map((message) => ({
+        Id: message.deliveryId,
+        MessageBody: JSON.stringify(message),
+        MessageGroupId: `${message.boardId}:${message.integrationId}`,
+        MessageDeduplicationId: message.deliveryId,
+      })),
+    }));
+    if ((result.Failed ?? []).length > 0) throw new Error('Falha ao enfileirar integrações de quadro');
+  }
+}
+
 export const handler = async (event: DynamoDBStreamEvent): Promise<void> => {
   const log = createLogger('boardNotificationDispatcher');
   if (BOARD_NOTIFICATION_QUEUE_URL.length === 0) throw new Error('BOARD_NOTIFICATION_QUEUE_URL não configurada');
   const service = new BoardService(new DynamoBoardRepository());
   const boards = new Map<string, BoardView | null>();
+  const integrations = new Map<string, Awaited<ReturnType<BoardService['listIntegrationsInternal']>>>();
   const messages: BoardNotificationMessage[] = [];
+  const integrationMessages: ReturnType<typeof buildBoardIntegrationMessage>[] = [];
   for (const record of event.Records) {
     const cardEvent = extractCardStreamEvent(record);
     if (cardEvent === null) continue;
@@ -106,8 +126,17 @@ export const handler = async (event: DynamoDBStreamEvent): Promise<void> => {
         recipientEmail,
       }));
     }
+    let boardIntegrations = integrations.get(cardEvent.boardId);
+    if (boardIntegrations === undefined) {
+      boardIntegrations = await service.listIntegrationsInternal(cardEvent.boardId);
+      integrations.set(cardEvent.boardId, boardIntegrations);
+    }
+    for (const integration of boardIntegrations) {
+      if (!matchesIntegration(integration, cardEvent)) continue;
+      integrationMessages.push(buildBoardIntegrationMessage(integration, cardEvent));
+    }
   }
-  if (messages.length === 0) return;
   await sendMessages(messages);
-  log.info('Notificações enfileiradas', { count: messages.length });
+  await sendIntegrationMessages(integrationMessages);
+  log.info('Notificações enfileiradas', { emails: messages.length, integrations: integrationMessages.length });
 };

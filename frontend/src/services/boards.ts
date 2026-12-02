@@ -12,6 +12,11 @@ import type {
   BoardLabelColor,
   BoardLabelDisplayMode,
   BoardNotificationRule,
+  BoardIntegration,
+  BoardIntegrationDelivery,
+  BoardIntegrationFilters,
+  BoardIntegrationInclude,
+  BoardNotificationEvent,
   BoardTemplate,
   BoardTemplateField,
   BoardView,
@@ -92,11 +97,38 @@ export interface CardUpdateInput {
   readonly fieldValues?: Readonly<Record<string, BoardFieldValue>>;
   readonly labelIds?: readonly string[];
   readonly assigneeEmails?: readonly string[];
+  readonly pinned?: boolean;
 }
 
 export interface CardMoveInput {
   readonly columnId: string;
   readonly position: number;
+}
+
+export interface CardMoveBatchInput {
+  readonly columnId: string;
+  readonly cardIds: readonly string[];
+}
+
+export interface BoardIntegrationInput {
+  readonly name: string;
+  readonly url: string;
+  readonly enabled?: boolean;
+  readonly events: readonly BoardNotificationEvent[];
+  readonly filters?: BoardIntegrationFilters;
+  readonly include?: BoardIntegrationInclude;
+}
+
+export interface BoardIntegrationDeliveryResponse {
+  readonly items: readonly BoardIntegrationDelivery[];
+  readonly nextCursor?: string;
+}
+
+export interface BoardIntegrationTestResponse {
+  readonly deliveryId: string;
+  readonly status: "success" | "failed";
+  readonly httpStatus: number | null;
+  readonly error: string | null;
 }
 
 function boardPath(boardId: string, suffix = ""): string {
@@ -161,6 +193,14 @@ export const boardsApi = {
   deleteColumn: async (boardId: string, columnId: string): Promise<void> => {
     await api.delete(boardPath(boardId, `/columns/${columnId}`));
   },
+  archiveColumn: async (boardId: string, columnId: string): Promise<BoardColumn> => {
+    const response = await api.post<{ column: BoardColumn }>(boardPath(boardId, `/columns/${columnId}/archive`), {});
+    return response.column;
+  },
+  unarchiveColumn: async (boardId: string, columnId: string): Promise<BoardColumn> => {
+    const response = await api.post<{ column: BoardColumn }>(boardPath(boardId, `/columns/${columnId}/unarchive`), {});
+    return response.column;
+  },
   createLabel: async (boardId: string, input: LabelInput): Promise<BoardLabel> => {
     const response = await api.post<{ label: BoardLabel }>(boardPath(boardId, "/labels"), input);
     return response.label;
@@ -195,11 +235,39 @@ export const boardsApi = {
     const response = await api.put<{ card: BoardCard }>(boardPath(boardId, `/cards/${cardId}/move`), input);
     return response.card;
   },
+  moveCards: async (boardId: string, input: CardMoveBatchInput): Promise<void> => {
+    await api.post(boardPath(boardId, "/cards/move-batch"), input);
+  },
+  reorderCards: async (boardId: string, columnId: string, cardIds: readonly string[]): Promise<void> => {
+    await api.put(boardPath(boardId, "/cards/reorder"), { columnId, cardIds });
+  },
   archiveCard: async (boardId: string, cardId: string): Promise<BoardCard> => {
     const response = await api.delete<{ card: BoardCard }>(boardPath(boardId, `/cards/${cardId}`));
     return response.card;
   },
   deleteCardPermanent: async (boardId: string, cardId: string): Promise<void> => {
     await api.delete(boardPath(boardId, `/cards/${cardId}/permanent`));
+  },
+  listIntegrations: async (boardId: string): Promise<readonly BoardIntegration[]> => {
+    const response = await api.get<{ integrations: readonly BoardIntegration[] }>(boardPath(boardId, "/integrations"));
+    return response.integrations;
+  },
+  createIntegration: async (boardId: string, input: BoardIntegrationInput): Promise<BoardIntegration & { readonly secret: string }> => {
+    const response = await api.post<{ integration: BoardIntegration & { readonly secret: string } }>(boardPath(boardId, "/integrations"), input);
+    return response.integration;
+  },
+  updateIntegration: async (boardId: string, integrationId: string, input: BoardIntegrationInput): Promise<BoardIntegration> => {
+    const response = await api.put<{ integration: BoardIntegration }>(boardPath(boardId, `/integrations/${integrationId}`), input);
+    return response.integration;
+  },
+  deleteIntegration: async (boardId: string, integrationId: string): Promise<void> => {
+    await api.delete(boardPath(boardId, `/integrations/${integrationId}`));
+  },
+  testIntegration: async (boardId: string, integrationId: string): Promise<BoardIntegrationTestResponse> =>
+    api.post<BoardIntegrationTestResponse>(boardPath(boardId, `/integrations/${integrationId}/test`), {}),
+  listIntegrationDeliveries: async (boardId: string, integrationId: string, cursor?: string): Promise<BoardIntegrationDeliveryResponse> => {
+    const query = new URLSearchParams({ limit: "20" });
+    if (cursor !== undefined) query.set("cursor", cursor);
+    return api.get<BoardIntegrationDeliveryResponse>(boardPath(boardId, `/integrations/${integrationId}/deliveries?${query.toString()}`));
   },
 };

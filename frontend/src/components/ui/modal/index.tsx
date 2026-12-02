@@ -16,14 +16,13 @@ export function Modal({ open, onOpenChange, title, description, children, classN
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-navy-dark/40 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-navy-dark/40 backdrop-blur-[2px] data-[state=open]:animate-modal-overlay-in data-[state=closed]:animate-modal-overlay-out" />
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
           <Dialog.Content
             className={cn(
               "pointer-events-auto w-full max-w-lg",
               "rounded-[8px] border border-border bg-card p-6 shadow-[0_8px_30px_rgb(15_23_42/0.16)]",
-              "focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out",
-              "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+              "origin-top focus:outline-none data-[state=open]:animate-modal-in data-[state=closed]:animate-modal-out",
               className,
             )}
           >

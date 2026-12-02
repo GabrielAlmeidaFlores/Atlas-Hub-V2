@@ -9,7 +9,9 @@ import {
   boardMemberAddSchema,
   boardUpdateSchema,
   cardCreateSchema,
+  cardMoveBatchSchema,
   cardMoveSchema,
+  cardReorderSchema,
   cardUpdateSchema,
   columnCreateSchema,
   fileDownloadSchema,
@@ -19,6 +21,8 @@ import {
   labelUpdateSchema,
   templateCreateSchema,
   templateUpdateSchema,
+  boardIntegrationCreateSchema,
+  boardIntegrationUpdateSchema,
 } from '../shared/board/validation.js';
 import {
   AuthError,
@@ -30,6 +34,9 @@ import {
   requireAdminMaster,
 } from '../shared/http/auth.js';
 import { listAdmins } from '../shared/db/index.js';
+import { beginDelivery, finishDelivery, listDeliveries, newDeliveryId } from '../shared/board/integration-delivery.js';
+import { buildIntegrationPayload, postIntegrationWebhook } from '../shared/board/integration-payload.js';
+import type { BoardIntegration, IntegrationWebhookEvent } from '../shared/board/integration-types.js';
 import type { Admin } from '../shared/core/types/index.js';
 import {
   badRequest,
@@ -70,6 +77,7 @@ function pathParam(event: APIGatewayProxyEvent, key: string): string | undefined
   if (key === 'labelId' && rest[0] === 'labels' && rest[1] !== undefined) return decodeParam(rest[1]);
   if (key === 'templateId' && rest[0] === 'templates' && rest[1] !== undefined) return decodeParam(rest[1]);
   if (key === 'cardId' && rest[0] === 'cards' && rest[1] !== undefined) return decodeParam(rest[1]);
+  if (key === 'integrationId' && rest[0] === 'integrations' && rest[1] !== undefined) return decodeParam(rest[1]);
   if (key === 'email' && rest[0] === 'members' && rest[1] !== undefined && rest[1] !== 'candidates') {
     return decodeParam(rest[1]);
   }
@@ -102,6 +110,8 @@ function routeKey(event: APIGatewayProxyEvent): string {
   if (rest.length === 0) return `${method} ${base}`;
   if (rest[0] === 'export') return `${method} ${base}/export`;
   if (rest[0] === 'columns') {
+    if (rest[2] === 'archive') return `${method} ${base}/columns/{columnId}/archive`;
+    if (rest[2] === 'unarchive') return `${method} ${base}/columns/{columnId}/unarchive`;
     return rest[1] === undefined ? `${method} ${base}/columns` : `${method} ${base}/columns/{columnId}`;
   }
   if (rest[0] === 'labels') {
@@ -113,9 +123,17 @@ function routeKey(event: APIGatewayProxyEvent): string {
   if (rest[0] === 'files' && rest[1] === 'presign') return `${method} ${base}/files/presign`;
   if (rest[0] === 'cards') {
     if (rest[1] === undefined) return `${method} ${base}/cards`;
+    if (rest[1] === 'reorder') return `${method} ${base}/cards/reorder`;
+    if (rest[1] === 'move-batch') return `${method} ${base}/cards/move-batch`;
     if (rest[2] === 'move') return `${method} ${base}/cards/{cardId}/move`;
     if (rest[2] === 'permanent') return `${method} ${base}/cards/{cardId}/permanent`;
     return `${method} ${base}/cards/{cardId}`;
+  }
+  if (rest[0] === 'integrations') {
+    if (rest[1] === undefined) return `${method} ${base}/integrations`;
+    if (rest[2] === 'deliveries') return `${method} ${base}/integrations/{integrationId}/deliveries`;
+    if (rest[2] === 'test') return `${method} ${base}/integrations/{integrationId}/test`;
+    return `${method} ${base}/integrations/{integrationId}`;
   }
   if (rest[0] === 'members') {
     if (rest[1] === undefined) return `${method} ${base}/members`;
@@ -126,7 +144,7 @@ function routeKey(event: APIGatewayProxyEvent): string {
 
 function boardRequirement(event: APIGatewayProxyEvent): 'view' | 'write' | 'manage' | 'owner' {
   const resource = event.path;
-  if (resource.includes('/members')) return 'manage';
+  if (resource.includes('/members') || resource.includes('/integrations')) return 'manage';
   if (resource.endsWith('/permanent')) return 'manage';
   if (event.httpMethod === 'GET') return 'view';
   if (resource.includes('/cards') || resource.endsWith('/files/presign')) return 'write';
@@ -134,6 +152,12 @@ function boardRequirement(event: APIGatewayProxyEvent): 'view' | 'write' | 'mana
 }
 
 type UserDirectory = () => Promise<readonly Admin[]>;
+
+function publicIntegration(integration: BoardIntegration): Record<string, unknown> {
+  const { secret: _secret, ...rest } = integration;
+  return { ...rest, secretSet: true };
+}
+
 
 export function createAdminBoardsHandler(
   service: BoardService,
@@ -273,6 +297,14 @@ export function createAdminBoardsHandler(
           await service.deleteColumn(param(event, 'boardId'), param(event, 'columnId'));
           return ok(event, { ok: true });
         }
+        case 'POST /admin/boards/{boardId}/columns/{columnId}/archive': {
+          const column = await service.archiveColumn(param(event, 'boardId'), param(event, 'columnId'));
+          return ok(event, { column });
+        }
+        case 'POST /admin/boards/{boardId}/columns/{columnId}/unarchive': {
+          const column = await service.unarchiveColumn(param(event, 'boardId'), param(event, 'columnId'));
+          return ok(event, { column });
+        }
         case 'POST /admin/boards/{boardId}/labels': {
           const body = validate(labelCreateSchema, parseBody(event));
           const label = await service.createLabel(param(event, 'boardId'), body);
@@ -309,6 +341,67 @@ export function createAdminBoardsHandler(
           await service.deleteTemplate(param(event, 'boardId'), param(event, 'templateId'));
           return ok(event, { ok: true });
         }
+        case 'GET /admin/boards/{boardId}/integrations': {
+          const integrations = await service.listIntegrations(param(event, 'boardId'), actor);
+          return ok(event, { integrations: integrations.map(publicIntegration) });
+        }
+        case 'POST /admin/boards/{boardId}/integrations': {
+          const body = validate(boardIntegrationCreateSchema, parseBody(event));
+          const integration = await service.createIntegration(param(event, 'boardId'), body, actor);
+          return created(event, { integration: { ...publicIntegration(integration), secret: integration.secret } });
+        }
+        case 'PUT /admin/boards/{boardId}/integrations/{integrationId}': {
+          const body = validate(boardIntegrationUpdateSchema, parseBody(event));
+          const integration = await service.updateIntegration(param(event, 'boardId'), param(event, 'integrationId'), body, actor);
+          return ok(event, { integration: publicIntegration(integration) });
+        }
+        case 'DELETE /admin/boards/{boardId}/integrations/{integrationId}': {
+          await service.deleteIntegration(param(event, 'boardId'), param(event, 'integrationId'), actor);
+          return ok(event, { ok: true });
+        }
+        case 'GET /admin/boards/{boardId}/integrations/{integrationId}/deliveries': {
+          const boardId = param(event, 'boardId');
+          const integrationId = param(event, 'integrationId');
+          const integration = await service.getIntegrationInternal(boardId, integrationId);
+          if (integration === null) return notFound(event, 'Integração não encontrada');
+          const page = await listDeliveries(integrationId, Number(event.queryStringParameters?.['limit'] ?? '20') || 20, event.queryStringParameters?.['cursor']);
+          return ok(event, page);
+        }
+        case 'POST /admin/boards/{boardId}/integrations/{integrationId}/test': {
+          const boardId = param(event, 'boardId');
+          const integrationId = param(event, 'integrationId');
+          const board = await service.getBoard(boardId, actor);
+          const integration = await service.getIntegrationInternal(boardId, integrationId);
+          if (integration === null) return notFound(event, 'Integração não encontrada');
+          const deliveryId = newDeliveryId();
+          const column = board.columns[0];
+          const eventPayload: IntegrationWebhookEvent = {
+            eventId: deliveryId,
+            event: 'CARD_UPDATED',
+            boardId,
+            cardId: 'test',
+            cardTitle: 'Teste de integração',
+            columnId: column?.columnId ?? '',
+            fieldValues: {},
+            labelIds: [],
+            assigneeEmails: [],
+            occurredAt: new Date().toISOString(),
+          };
+          await beginDelivery({ integrationId, deliveryId, boardId, cardId: 'test', event: 'TEST' });
+          const payload = await buildIntegrationPayload(integration, eventPayload, board, deliveryId);
+          payload['test'] = true;
+          const result = await postIntegrationWebhook(integration, payload, deliveryId);
+          const status = result.ok ? 'success' : 'failed';
+          await finishDelivery({ integrationId, deliveryId, status, ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}), ...(result.error !== undefined ? { error: result.error } : {}) });
+          await service.updateIntegrationLastDelivery(boardId, integrationId, {
+            deliveryId,
+            status,
+            ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
+            attemptedAt: new Date().toISOString(),
+            ...(result.error !== undefined ? { error: result.error } : {}),
+          });
+          return ok(event, { deliveryId, status, httpStatus: result.httpStatus ?? null, error: result.error ?? null });
+        }
         case 'POST /admin/boards/{boardId}/files/presign': {
           const boardId = param(event, 'boardId');
           await service.getBoard(boardId, actor);
@@ -328,6 +421,16 @@ export function createAdminBoardsHandler(
           const body = validate(cardCreateSchema, parseBody(event));
           const card = await service.createCard(param(event, 'boardId'), body, userId, email);
           return created(event, { card });
+        }
+        case 'PUT /admin/boards/{boardId}/cards/reorder': {
+          const body = validate(cardReorderSchema, parseBody(event));
+          await service.reorderCards(param(event, 'boardId'), body, userId);
+          return ok(event, { ok: true });
+        }
+        case 'POST /admin/boards/{boardId}/cards/move-batch': {
+          const body = validate(cardMoveBatchSchema, parseBody(event));
+          await service.moveCards(param(event, 'boardId'), body, userId, email);
+          return ok(event, { ok: true });
         }
         case 'PUT /admin/boards/{boardId}/cards/{cardId}': {
           const body = validate(cardUpdateSchema, parseBody(event));
