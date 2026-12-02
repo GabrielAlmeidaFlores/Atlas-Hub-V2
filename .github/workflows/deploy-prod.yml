@@ -148,7 +148,7 @@ jobs:
           done
           STATE=$(aws lambda get-function --function-name "atlas-hub-notifications-${STAGE}-boardIntegrationWorker" --query 'Configuration.State' --output text --region "$REGION")
           [ "$STATE" = "Active" ] && echo "✓ boardIntegrationWorker: Active" || { echo "✗ worker: $STATE"; exit 1; }
-          COUNT=$(aws cloudwatch describe-alarms --region "$REGION" --query "length(MetricAlarms[?contains(AlarmName, 'BoardIntegration')])" --output text)
+          COUNT=$(aws cloudwatch describe-alarms --region "$REGION" --query "length(MetricAlarms[?contains(AlarmName, 'atlas-hub-notifications-${STAGE}-BoardIntegration')])" --output text)
           [ "$COUNT" = "2" ] && echo "✓ integration alarms: 2" || { echo "✗ integration alarms: $COUNT"; exit 1; }
           aws sns list-topics --region "$REGION" --query "Topics[?contains(TopicArn, 'atlas-hub-board-integrations-alerts-${STAGE}')].TopicArn" --output text | grep -q .
           echo "✓ integration alarm topic: exists"
