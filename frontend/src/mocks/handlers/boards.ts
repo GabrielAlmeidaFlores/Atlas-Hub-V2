@@ -16,6 +16,10 @@ import type {
   BoardMemberRole,
   BoardAccessRole,
   BoardNotificationRule,
+  BoardNotificationEvent,
+  BoardIntegration,
+  BoardIntegrationDelivery,
+  BoardIntegrationInclude,
 } from "@/types";
 import type { BoardMetricsDashboard, BoardMetricsResponse, DashboardPanelResult, MetricDefinition, MetricFilterGroup, MetricGroupResult, MetricQuery, MetricSourceField } from "@/features/admin/boards/metrics/types";
 
@@ -57,6 +61,12 @@ interface BoardStore {
   labels: BoardLabel[];
   templates: BoardTemplate[];
   cards: BoardCard[];
+  integrations: MockIntegration[];
+  deliveries: BoardIntegrationDelivery[];
+}
+
+interface MockIntegration extends BoardIntegration {
+  readonly secret: string;
 }
 
 const store: BoardStore = {
@@ -65,6 +75,8 @@ const store: BoardStore = {
   labels: [],
   templates: [],
   cards: [],
+  integrations: [],
+  deliveries: [],
 };
 
 function iso(): string {
@@ -410,6 +422,36 @@ function createSeed(): void {
 
   store.cards.push(...cards);
   board.updatedAt = timestamp;
+
+  const fileField = template.fields.find((field) => field.type === "file");
+  const integration: MockIntegration = {
+    boardId,
+    integrationId: id(),
+    name: "CRM Comercial",
+    type: "webhook",
+    enabled: true,
+    url: "https://hooks.example.com/atlas/leads",
+    secret: "demo-secret-webhook-atlas",
+    events: ["CARD_CREATED", "CARD_UPDATED", "CARD_MOVED_TO_COLUMN"],
+    filters: { columnIds: [], labelIds: [] },
+    include: {
+      cardFields: true,
+      fieldIds: fileField === undefined ? [] : [fileField.fieldId],
+      labels: true,
+      assignees: true,
+      description: true,
+      changedFields: true,
+      fileLinks: fileField !== undefined,
+    },
+    createdAt: timestamp,
+    createdBy: "admin@atlashub.com",
+    updatedAt: timestamp,
+    secretSet: true,
+  };
+  store.integrations.push(integration);
+  addMockDelivery(integration, "CARD_MOVED_TO_COLUMN", "failed", 503, "HTTP 503");
+  addMockDelivery(integration, "CARD_CREATED", "success", 200);
+  addMockDelivery(integration, "CARD_UPDATED", "success", 204);
 }
 
 createSeed();
@@ -419,13 +461,22 @@ function listView(boardId: string, email = "admin@atlashub.com"): BoardView | nu
   if (board === undefined) return null;
   const accessRole = accessRoleFor(board, email);
   if (accessRole === null) return null;
+  const columns = store.columns
+    .filter((item) => item.boardId === boardId && item.archivedAt === undefined)
+    .sort((a, b) => a.position - b.position);
+  const activeColumnIds = new Set(columns.map((column) => column.columnId));
   return {
     board,
     accessRole,
-    columns: store.columns.filter((item) => item.boardId === boardId).sort((a, b) => a.position - b.position),
+    columns,
+    archivedColumns: store.columns
+      .filter((item) => item.boardId === boardId && item.archivedAt !== undefined)
+      .sort((a, b) => a.position - b.position),
     labels: store.labels.filter((item) => item.boardId === boardId).sort((a, b) => a.name.localeCompare(b.name)),
     templates: store.templates.filter((item) => item.boardId === boardId).sort((a, b) => a.name.localeCompare(b.name)),
-    cards: store.cards.filter((item) => item.boardId === boardId && item.archivedAt === undefined && item.removedAt === undefined).sort((a, b) => a.position - b.position),
+    cards: store.cards
+      .filter((item) => item.boardId === boardId && item.archivedAt === undefined && item.removedAt === undefined && activeColumnIds.has(item.columnId))
+      .sort((a, b) => (Number(b.pinned === true) - Number(a.pinned === true)) || (a.position - b.position)),
   };
 }
 
@@ -435,6 +486,108 @@ function jsonError(message: string, status = 400): HttpResponse {
 
 function bodyOf<T>(request: Request): Promise<T> {
   return request.json() as Promise<T>;
+}
+
+const EMPTY_INTEGRATION_INCLUDE: BoardIntegrationInclude = {
+  cardFields: false,
+  fieldIds: [],
+  labels: false,
+  assignees: false,
+  description: false,
+  changedFields: false,
+  fileLinks: false,
+};
+
+interface MockIntegrationInput {
+  readonly name: string;
+  readonly url: string;
+  readonly enabled?: boolean;
+  readonly events: readonly BoardNotificationEvent[];
+  readonly filters?: { readonly columnIds?: readonly string[]; readonly labelIds?: readonly string[] };
+  readonly include?: Partial<BoardIntegrationInclude>;
+}
+
+function publicIntegration(integration: MockIntegration): BoardIntegration {
+  const { secret: _secret, ...rest } = integration;
+  return rest;
+}
+
+function manageIntegrationView(boardId: string, email: string): BoardView | null {
+  const view = listView(boardId, email);
+  return view?.accessRole === "owner" || view?.accessRole === "admin" ? view : null;
+}
+
+function createMockIntegration(boardId: string, input: MockIntegrationInput, email: string): MockIntegration {
+  const timestamp = iso();
+  return {
+    boardId,
+    integrationId: id(),
+    name: input.name.trim(),
+    type: "webhook",
+    enabled: input.enabled ?? true,
+    url: input.url.trim(),
+    secret: crypto.randomUUID().replaceAll("-", ""),
+    events: input.events,
+    filters: {
+      columnIds: [...(input.filters?.columnIds ?? [])],
+      labelIds: [...(input.filters?.labelIds ?? [])],
+    },
+    include: { ...EMPTY_INTEGRATION_INCLUDE, ...input.include },
+    createdAt: timestamp,
+    createdBy: email,
+    updatedAt: timestamp,
+    secretSet: true,
+  };
+}
+
+function applyIntegrationInput(integration: MockIntegration, input: MockIntegrationInput): void {
+  Object.assign(integration, {
+    name: input.name.trim(),
+    url: input.url.trim(),
+    enabled: input.enabled ?? integration.enabled,
+    events: input.events,
+    filters: {
+      columnIds: [...(input.filters?.columnIds ?? [])],
+      labelIds: [...(input.filters?.labelIds ?? [])],
+    },
+    include: { ...integration.include, ...input.include },
+    updatedAt: iso(),
+  });
+}
+
+function addMockDelivery(
+  integration: MockIntegration,
+  event: BoardIntegrationDelivery["event"],
+  status: BoardIntegrationDelivery["status"],
+  httpStatus?: number,
+  error?: string,
+): BoardIntegrationDelivery {
+  const timestamp = iso();
+  const delivery: BoardIntegrationDelivery = {
+    integrationId: integration.integrationId,
+    deliveryId: `${String(Date.now()).padStart(13, "0")}-${crypto.randomUUID()}`,
+    boardId: integration.boardId,
+    cardId: "mock-card",
+    event,
+    status,
+    ...(httpStatus !== undefined ? { httpStatus } : {}),
+    attempts: 1,
+    ...(error !== undefined ? { error } : {}),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    expiresAt: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
+  };
+  store.deliveries.push(delivery);
+  Object.assign(integration, {
+    lastDelivery: {
+      deliveryId: delivery.deliveryId,
+      status,
+      ...(httpStatus !== undefined ? { httpStatus } : {}),
+      attemptedAt: timestamp,
+      ...(error !== undefined ? { error } : {}),
+    },
+  });
+  return delivery;
 }
 
 function cardHistory(
@@ -837,6 +990,82 @@ export const boardsHandlers = [
     return HttpResponse.json({ board });
   }),
 
+  http.get("/admin/boards/:boardId/integrations", ({ params, request }) => {
+    const boardId = String(params.boardId);
+    const view = manageIntegrationView(boardId, normalizedEmail(request));
+    if (view === null) return HttpResponse.json({ message: "Acesso negado" }, { status: 403 });
+    return HttpResponse.json({
+      integrations: store.integrations
+        .filter((integration) => integration.boardId === boardId)
+        .map(publicIntegration),
+    });
+  }),
+
+  http.post("/admin/boards/:boardId/integrations", async ({ params, request }) => {
+    const boardId = String(params.boardId);
+    const view = manageIntegrationView(boardId, normalizedEmail(request));
+    if (view === null) return HttpResponse.json({ message: "Acesso negado" }, { status: 403 });
+    const input = await bodyOf<MockIntegrationInput>(request);
+    if (input.name === undefined || input.name.trim().length < 2) return jsonError("Informe um nome");
+    if (input.url === undefined || !input.url.startsWith("https://")) return jsonError("Use uma URL HTTPS pública");
+    if (input.events === undefined || input.events.length === 0) return jsonError("Selecione ao menos um evento");
+    const integration = createMockIntegration(boardId, input, normalizedEmail(request));
+    store.integrations.push(integration);
+    return HttpResponse.json({ integration: { ...publicIntegration(integration), secret: integration.secret } }, { status: 201 });
+  }),
+
+  http.put("/admin/boards/:boardId/integrations/:integrationId", async ({ params, request }) => {
+    const boardId = String(params.boardId);
+    const view = manageIntegrationView(boardId, normalizedEmail(request));
+    if (view === null) return HttpResponse.json({ message: "Acesso negado" }, { status: 403 });
+    const integration = store.integrations.find((item) => item.boardId === boardId && item.integrationId === params.integrationId);
+    if (integration === undefined) return HttpResponse.json({ message: "Integração não encontrada" }, { status: 404 });
+    const input = await bodyOf<MockIntegrationInput>(request);
+    applyIntegrationInput(integration, input);
+    return HttpResponse.json({ integration: publicIntegration(integration) });
+  }),
+
+  http.delete("/admin/boards/:boardId/integrations/:integrationId", ({ params, request }) => {
+    const boardId = String(params.boardId);
+    const view = manageIntegrationView(boardId, normalizedEmail(request));
+    if (view === null) return HttpResponse.json({ message: "Acesso negado" }, { status: 403 });
+    const index = store.integrations.findIndex((item) => item.boardId === boardId && item.integrationId === params.integrationId);
+    if (index === -1) return HttpResponse.json({ message: "Integração não encontrada" }, { status: 404 });
+    const [removed] = store.integrations.splice(index, 1);
+    if (removed !== undefined) {
+      store.deliveries = store.deliveries.filter((delivery) => delivery.integrationId !== removed.integrationId);
+    }
+    return HttpResponse.json({ ok: true });
+  }),
+
+  http.get("/admin/boards/:boardId/integrations/:integrationId/deliveries", ({ params, request }) => {
+    const boardId = String(params.boardId);
+    const view = manageIntegrationView(boardId, normalizedEmail(request));
+    if (view === null) return HttpResponse.json({ message: "Acesso negado" }, { status: 403 });
+    const integration = store.integrations.find((item) => item.boardId === boardId && item.integrationId === params.integrationId);
+    if (integration === undefined) return HttpResponse.json({ message: "Integração não encontrada" }, { status: 404 });
+    const items = store.deliveries
+      .filter((delivery) => delivery.integrationId === integration.integrationId)
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+      .slice(0, 20);
+    return HttpResponse.json({ items });
+  }),
+
+  http.post("/admin/boards/:boardId/integrations/:integrationId/test", ({ params, request }) => {
+    const boardId = String(params.boardId);
+    const view = manageIntegrationView(boardId, normalizedEmail(request));
+    if (view === null) return HttpResponse.json({ message: "Acesso negado" }, { status: 403 });
+    const integration = store.integrations.find((item) => item.boardId === boardId && item.integrationId === params.integrationId);
+    if (integration === undefined) return HttpResponse.json({ message: "Integração não encontrada" }, { status: 404 });
+    const delivery = addMockDelivery(integration, "TEST", "success", 200);
+    return HttpResponse.json({
+      deliveryId: delivery.deliveryId,
+      status: "success",
+      httpStatus: 200,
+      error: null,
+    });
+  }),
+
   http.post("/admin/boards/:boardId/columns", async ({ params, request }) => {
     const boardId = String(params.boardId);
     if (listView(boardId) === null) return HttpResponse.json({ message: "Board não encontrado" }, { status: 404 });
@@ -890,6 +1119,32 @@ export const boardsHandlers = [
     store.columns = store.columns.filter((item) => item.columnId !== column.columnId);
     touch(boardId);
     return HttpResponse.json({ ok: true });
+  }),
+
+  http.post("/admin/boards/:boardId/columns/:columnId/archive", ({ params, request }) => {
+    const boardId = String(params.boardId);
+    const view = listView(boardId, normalizedEmail(request));
+    if (view === null) return HttpResponse.json({ message: "Board não encontrado" }, { status: 404 });
+    if (view.accessRole !== "owner" && view.accessRole !== "admin") return HttpResponse.json({ message: "Acesso negado" }, { status: 403 });
+    const column = findColumn(boardId, String(params.columnId));
+    if (column === undefined) return HttpResponse.json({ message: "Coluna não encontrada" }, { status: 404 });
+    column.archivedAt = iso();
+    column.updatedAt = column.archivedAt;
+    touch(boardId);
+    return HttpResponse.json({ column });
+  }),
+
+  http.post("/admin/boards/:boardId/columns/:columnId/unarchive", ({ params, request }) => {
+    const boardId = String(params.boardId);
+    const view = listView(boardId, normalizedEmail(request));
+    if (view === null) return HttpResponse.json({ message: "Board não encontrado" }, { status: 404 });
+    if (view.accessRole !== "owner" && view.accessRole !== "admin") return HttpResponse.json({ message: "Acesso negado" }, { status: 403 });
+    const column = findColumn(boardId, String(params.columnId));
+    if (column === undefined) return HttpResponse.json({ message: "Coluna não encontrada" }, { status: 404 });
+    delete (column as { archivedAt?: string }).archivedAt;
+    column.updatedAt = iso();
+    touch(boardId);
+    return HttpResponse.json({ column });
   }),
 
   http.post("/admin/boards/:boardId/labels", async ({ params, request }) => {
@@ -1056,18 +1311,67 @@ export const boardsHandlers = [
     return HttpResponse.json({ card }, { status: 201 });
   }),
 
+  http.put("/admin/boards/:boardId/cards/reorder", async ({ params, request }) => {
+    const boardId = String(params.boardId);
+    const view = listView(boardId);
+    if (view === null) return HttpResponse.json({ message: "Board não encontrado" }, { status: 404 });
+    const input = await bodyOf<{ columnId?: string; cardIds?: string[] }>(request);
+    if (input.columnId === undefined || input.cardIds === undefined) return jsonError("Dados inválidos");
+    if (!view.columns.some((column) => column.columnId === input.columnId)) return jsonError("Coluna inválida");
+    const cards = store.cards.filter((card) => card.boardId === boardId && card.columnId === input.columnId && card.archivedAt === undefined && card.removedAt === undefined);
+    const byId = new Map(cards.map((card) => [card.cardId, card]));
+    if (input.cardIds.length !== cards.length || input.cardIds.some((cardId) => !byId.has(cardId))) {
+      return jsonError("Lista de cards inválida");
+    }
+    const timestamp = iso();
+    input.cardIds.forEach((cardId, position) => {
+      const card = byId.get(cardId);
+      if (card !== undefined) {
+        card.position = position;
+        card.updatedAt = timestamp;
+      }
+    });
+    touch(boardId);
+    return HttpResponse.json({ ok: true });
+  }),
+
+  http.post("/admin/boards/:boardId/cards/move-batch", async ({ params, request }) => {
+    const boardId = String(params.boardId);
+    const view = listView(boardId, normalizedEmail(request));
+    if (view === null) return HttpResponse.json({ message: "Board não encontrado" }, { status: 404 });
+    const input = await bodyOf<{ columnId?: string; cardIds?: string[] }>(request);
+    if (input.columnId === undefined || input.cardIds === undefined) return jsonError("Dados inválidos");
+    if (!view.columns.some((column) => column.columnId === input.columnId)) return jsonError("Coluna inválida");
+    const selected = new Set(input.cardIds);
+    const target = store.cards
+      .filter((card) => card.boardId === boardId && card.columnId === input.columnId && !selected.has(card.cardId) && card.archivedAt === undefined && card.removedAt === undefined)
+      .sort((a, b) => (Number(b.pinned === true) - Number(a.pinned === true)) || (a.position - b.position));
+    const cards = input.cardIds.map((cardId) => store.cards.find((card) => card.cardId === cardId && card.boardId === boardId));
+    if (cards.some((card) => card === undefined || card.archivedAt !== undefined || card.removedAt !== undefined)) return jsonError("Lista de cards inválida");
+    let position = target.reduce((max, card) => Math.max(max, card.position), -1) + 1;
+    for (const card of cards) {
+      if (card === undefined) continue;
+      card.columnId = input.columnId;
+      card.position = position;
+      card.updatedAt = iso();
+      position += 1;
+    }
+    touch(boardId);
+    return HttpResponse.json({ ok: true });
+  }),
+
   http.put("/admin/boards/:boardId/cards/:cardId/move", async ({ params, request }) => {
     const boardId = String(params.boardId);
     const card = findCard(boardId, String(params.cardId));
     if (card === undefined) return HttpResponse.json({ message: "Card não encontrado" }, { status: 404 });
     const input = await bodyOf<{ columnId?: string; position?: number }>(request);
     if (input.columnId === undefined || input.position === undefined) return jsonError("Informe coluna e posição");
-    if (!store.columns.some((item) => item.boardId === boardId && item.columnId === input.columnId)) return jsonError("Coluna inválida");
+    if (!store.columns.some((item) => item.boardId === boardId && item.columnId === input.columnId && item.archivedAt === undefined)) return jsonError("Coluna inválida");
     const previousColumn = store.columns.find((item) => item.boardId === boardId && item.columnId === card.columnId);
     const targetColumn = store.columns.find((item) => item.boardId === boardId && item.columnId === input.columnId);
     const target = store.cards
       .filter((item) => item.boardId === boardId && item.columnId === input.columnId && item.cardId !== card.cardId && item.archivedAt === undefined && item.removedAt === undefined)
-      .sort((a, b) => a.position - b.position);
+      .sort((a, b) => (Number(b.pinned === true) - Number(a.pinned === true)) || (a.position - b.position));
     const index = Math.max(0, Math.min(input.position, target.length));
     target.splice(index, 0, card);
     target.forEach((item, position) => {
@@ -1096,6 +1400,7 @@ export const boardsHandlers = [
       fieldValues?: Record<string, BoardFieldValue>;
       labelIds?: string[];
       assigneeEmails?: string[];
+      pinned?: boolean;
     }>(request);
     const view = listView(boardId);
     if (view === null) return HttpResponse.json({ message: "Board não encontrado" }, { status: 404 });
@@ -1114,6 +1419,7 @@ export const boardsHandlers = [
     if (input.labelIds !== undefined && [...input.labelIds].sort().join("|") !== [...card.labelIds].sort().join("|")) changes.push("Labels atualizadas");
     if (assigneeEmails !== undefined && [...assigneeEmails].sort().join("|") !== [...(card.assigneeEmails ?? [])].sort().join("|")) changes.push("Responsáveis atualizados");
     if (input.fieldValues !== undefined && JSON.stringify(input.fieldValues) !== JSON.stringify(card.fieldValues)) changes.push("Campos do template atualizados");
+    if (input.pinned !== undefined && input.pinned !== (card.pinned === true)) changes.push(input.pinned ? "Card fixado" : "Card desafixado");
     if (input.title !== undefined) card.title = input.title;
     if (input.description !== undefined) card.description = input.description ?? "";
     if (input.templateId !== undefined) {
@@ -1123,6 +1429,7 @@ export const boardsHandlers = [
     if (input.fieldValues !== undefined) card.fieldValues = input.fieldValues;
     if (input.labelIds !== undefined) card.labelIds = input.labelIds;
     if (assigneeEmails !== undefined) card.assigneeEmails = assigneeEmails;
+    if (input.pinned !== undefined) card.pinned = input.pinned;
     if (changes.length > 0) appendCardHistory(card, "updated", changes.join("; "), normalizedEmail(request));
     card.updatedAt = iso();
     card.updatedBy = nowUser();

@@ -125,6 +125,7 @@ export interface BoardColumn {
   readonly position: number;
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly archivedAt?: string;
 }
 
 export interface BoardLabel {
@@ -164,6 +165,7 @@ export interface BoardCard {
   readonly createdBy: string;
   readonly updatedBy: string;
   readonly history?: readonly BoardCardHistoryEntry[];
+  readonly pinned?: boolean;
   readonly archivedAt?: string;
   readonly removedAt?: string;
 }
@@ -189,6 +191,7 @@ export interface Board {
 export interface BoardView {
   readonly board: Board;
   readonly columns: readonly BoardColumn[];
+  readonly archivedColumns?: readonly BoardColumn[];
   readonly labels: readonly BoardLabel[];
   readonly templates: readonly BoardTemplate[];
   readonly cards: readonly BoardCard[];

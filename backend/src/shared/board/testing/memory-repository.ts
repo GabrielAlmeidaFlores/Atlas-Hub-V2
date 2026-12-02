@@ -1,5 +1,9 @@
 import type { Board, BoardNotificationRule } from '../types.js';
-import type { BoardItemRecord, BoardRepository } from '../repository.js';
+import type {
+  BoardCardMoveUpdate,
+  BoardItemRecord,
+  BoardRepository,
+} from '../repository.js';
 
 export class MemoryBoardRepository implements BoardRepository {
   readonly boards = new Map<string, Board>();
@@ -73,6 +77,47 @@ export class MemoryBoardRepository implements BoardRepository {
     const next = { ...current, ...patch } as BoardItemRecord;
     board?.set(itemKey, next);
     return next;
+  }
+
+  async removeItemFields(
+    boardId: string,
+    itemKey: string,
+    fields: readonly string[],
+  ): Promise<BoardItemRecord | null> {
+    const board = this.items.get(boardId);
+    const current = board?.get(itemKey);
+    if (current === undefined) return null;
+    const next = { ...current } as Record<string, unknown>;
+    for (const field of fields) delete next[field];
+    const record = next as unknown as BoardItemRecord;
+    board?.set(itemKey, record);
+    return record;
+  }
+
+  async transactMoveCards(
+    boardId: string,
+    updates: readonly BoardCardMoveUpdate[],
+    userId: string,
+    updatedAt: string,
+  ): Promise<void> {
+    const board = this.items.get(boardId);
+    if (board === undefined) throw new Error('Board não encontrado');
+    for (const update of updates) {
+      const current = board.get(update.itemKey);
+      if (current === undefined) throw new Error('Card não encontrado');
+    }
+    for (const update of updates) {
+      const current = board.get(update.itemKey);
+      if (current === undefined) continue;
+      board.set(update.itemKey, {
+        ...current,
+        columnId: update.columnId,
+        position: update.position,
+        updatedAt,
+        updatedBy: userId,
+        ...(update.history !== undefined ? { history: update.history } : {}),
+      });
+    }
   }
 
   async deleteItem(boardId: string, itemKey: string): Promise<void> {

@@ -4,12 +4,14 @@ import {
   PutCommand,
   QueryCommand,
   ScanCommand,
+  TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { db } from '../db/index.js';
 import { Tables } from '../core/tables.js';
 import type { Board, BoardNotificationRule } from './types.js';
 import type {
+  BoardCardMoveUpdate,
   BoardItemRecord,
   BoardRepository,
 } from './repository.js';
@@ -159,6 +161,59 @@ export class DynamoBoardRepository implements BoardRepository {
       ReturnValues: 'ALL_NEW',
     }));
     return (result.Attributes as BoardItemRecord | undefined) ?? null;
+  }
+
+  async removeItemFields(
+    boardId: string,
+    itemKey: string,
+    fields: readonly string[],
+  ): Promise<BoardItemRecord | null> {
+    if (fields.length === 0) return null;
+    const names: Record<string, string> = {};
+    const removes = fields.map((field, index) => {
+      names[`#r${String(index)}`] = field;
+      return `#r${String(index)}`;
+    });
+    const result = await db.send(new UpdateCommand({
+      TableName: Tables.BOARD_ITEMS,
+      Key: { boardId, itemKey },
+      UpdateExpression: `REMOVE ${removes.join(', ')}`,
+      ExpressionAttributeNames: names,
+      ConditionExpression: 'attribute_exists(itemKey)',
+      ReturnValues: 'ALL_NEW',
+    }));
+    return (result.Attributes as BoardItemRecord | undefined) ?? null;
+  }
+
+  async transactMoveCards(
+    boardId: string,
+    updates: readonly BoardCardMoveUpdate[],
+    userId: string,
+    updatedAt: string,
+  ): Promise<void> {
+    if (updates.length === 0) return;
+    await db.send(new TransactWriteCommand({
+      TransactItems: updates.map((update) => ({
+        Update: {
+          TableName: Tables.BOARD_ITEMS,
+          Key: { boardId, itemKey: update.itemKey },
+          UpdateExpression: 'SET columnId = :columnId, #position = :position, updatedAt = :updatedAt, updatedBy = :updatedBy' +
+            (update.history !== undefined ? ', #history = :history' : ''),
+          ExpressionAttributeNames: {
+            '#position': 'position',
+            ...(update.history !== undefined ? { '#history': 'history' } : {}),
+          },
+          ExpressionAttributeValues: {
+            ':columnId': update.columnId,
+            ':position': update.position,
+            ':updatedAt': updatedAt,
+            ':updatedBy': userId,
+            ...(update.history !== undefined ? { ':history': update.history } : {}),
+          },
+          ConditionExpression: 'attribute_exists(itemKey)',
+        },
+      })),
+    }));
   }
 
   async deleteItem(boardId: string, itemKey: string): Promise<void> {

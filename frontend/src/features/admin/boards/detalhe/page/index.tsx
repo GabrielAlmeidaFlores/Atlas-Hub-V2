@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, BarChart3, Download, GripVertical, Plus, Settings2, Users } from "lucide-react";
+import { ArrowLeft, GripVertical, Pin, Plus } from "lucide-react";
 import {
   DndContext,
   DragOverlay,
@@ -36,6 +36,8 @@ import { boardParticipants, participantDisplayName, participantInitials } from "
 import { BoardSettings } from "../../components/board-settings";
 import { BoardMembers } from "../../components/board-members";
 import { CardModal } from "../../components/card-modal";
+import { ColumnActionsMenu } from "../../components/column-actions-menu";
+import { BoardHeader } from "../../components/board-header";
 
 interface CardEditorState {
   readonly open: boolean;
@@ -52,6 +54,7 @@ interface ColumnSurfaceProps {
   readonly overlay?: boolean;
   readonly onCardOpen?: (card: BoardCard, columnId: string) => void;
   readonly onAddCard?: (columnId: string) => void;
+  readonly onReload?: () => Promise<void>;
   readonly movedCardId?: string | null;
   readonly dragOverColumnId?: string | null;
   readonly cardDraggable?: boolean;
@@ -127,7 +130,14 @@ function CardItem({
       {card.cardNumber !== undefined && (
         <p className="mb-1 text-xs font-semibold text-muted-foreground">#{card.cardNumber}</p>
       )}
-      <p className="min-w-0 text-sm font-semibold text-foreground">{card.title}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 text-sm font-semibold text-foreground">{card.title}</p>
+        {card.pinned === true && (
+          <span title="Card fixado" className="mt-0.5 shrink-0 text-gold">
+            <Pin className="h-3.5 w-3.5" aria-label="Card fixado" />
+          </span>
+        )}
+      </div>
       {card.description !== undefined && card.description.length > 0 && (
         <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{card.description}</p>
       )}
@@ -220,6 +230,7 @@ function ColumnSurface({
   overlay = false,
   onCardOpen,
   onAddCard,
+  onReload,
   movedCardId = null,
   dragOverColumnId = null,
   cardDraggable = false,
@@ -248,15 +259,20 @@ function ColumnSurface({
             <p className="text-[10px] text-muted-foreground">{cards.length} card{cards.length !== 1 ? "s" : ""}</p>
           </div>
         </div>
-        {!overlay && onAddCard !== undefined && (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => onAddCard?.(column.columnId)}
-            aria-label={`Novo card em ${column.name}`}
-          >
-            <Plus className="h-4 w-4" />
-          </button>
+        {!overlay && (
+          <div className="flex shrink-0 items-center gap-1">
+            {onAddCard !== undefined && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm h-8 w-8 p-0"
+                onClick={() => onAddCard?.(column.columnId)}
+                aria-label={`Novo card em ${column.name}`}
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            )}
+            {onReload !== undefined && <ColumnActionsMenu board={board} column={column} onSaved={onReload} />}
+          </div>
         )}
       </header>
       <div className={cn("flex flex-col gap-2 p-2", overlay ? "min-h-[160px]" : "min-h-0 overflow-y-auto overscroll-contain")}>
@@ -317,10 +333,14 @@ function SortableColumn(props: Omit<ColumnSurfaceProps, "dragHandle" | "source">
   );
 }
 
+function compareBoardCards(a: BoardCard, b: BoardCard): number {
+  return (Number(b.pinned === true) - Number(a.pinned === true)) || (a.position - b.position);
+}
+
 function cardsInColumn(board: BoardView, columnId: string): BoardCard[] {
   return board.cards
     .filter((card) => card.columnId === columnId)
-    .sort((a, b) => a.position - b.position);
+    .sort(compareBoardCards);
 }
 
 interface CardDropTarget {
@@ -393,7 +413,6 @@ export default function AdminBoardsDetalhePage(): ReactNode {
   const [movedCardId, setMovedCardId] = useState<string | null>(null);
   const [movedColumnId, setMovedColumnId] = useState<string | null>(null);
   const [activeColumnId, setActiveColumnId] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
 
   async function load(): Promise<void> {
     if (boardId === undefined) return;
@@ -463,8 +482,9 @@ export default function AdminBoardsDetalhePage(): ReactNode {
     const overCard = board.cards.find((item) => item.cardId === overId);
     const activeRect = event.active.rect.current.translated;
     const sameColumn = activeCard !== undefined && overCard !== undefined && activeCard.columnId === overCard.columnId;
+    const sameColumnCards = sameColumn && activeCard !== undefined ? cardsInColumn(board, activeCard.columnId) : [];
     const afterOverCard = sameColumn
-      ? activeCard.position < overCard.position
+      ? sameColumnCards.findIndex((item) => item.cardId === activeId) < sameColumnCards.findIndex((item) => item.cardId === overId)
       : activeRect !== null && event.over !== null
         && activeRect.top + activeRect.height / 2 > event.over.rect.top + event.over.rect.height / 2;
     const target = activeId === overId ? null : resolveCardTarget(board, activeId, overId, afterOverCard);
@@ -521,24 +541,6 @@ export default function AdminBoardsDetalhePage(): ReactNode {
     }
   }
 
-  async function handleExport(type: "leads" | "funnel"): Promise<void> {
-    if (boardId === undefined) return;
-    setExporting(true);
-    try {
-      const blob = await boardsApi.exportCsv(boardId, type);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${type === "funnel" ? "funil" : "leads"}-${boardId}.csv`;
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      addToast({ type: "error", title: "Não foi possível exportar", description: getApiErrorMessage(err) });
-    } finally {
-      setExporting(false);
-    }
-  }
-
   if (isLoading) return <SkeletonPage />;
   if (board === null) {
     return (
@@ -560,32 +562,13 @@ export default function AdminBoardsDetalhePage(): ReactNode {
   return (
     <div className="animate-in flex h-full min-h-0 flex-col">
       <div className="shrink-0">
-        <PageHeader
-        title={board.board.name}
-        description={board.board.description}
-        action={(
-          <div className="flex flex-wrap gap-2">
-            <Link to="/admin/boards" className="btn btn-outline btn-sm"><ArrowLeft className="h-4 w-4" /> Quadros</Link>
-            <Link to={`/admin/boards/${board.board.boardId}/metrics`} className="btn btn-outline btn-sm"><BarChart3 className="h-4 w-4" /> Métricas</Link>
-            <button type="button" className="btn btn-outline btn-sm" disabled={exporting} onClick={() => void handleExport("leads")}><Download className="h-4 w-4" /> Leads CSV</button>
-            <button type="button" className="btn btn-outline btn-sm" disabled={exporting} onClick={() => void handleExport("funnel")}><Download className="h-4 w-4" /> Funil CSV</button>
-            {canManage && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setMembersOpen(true)}>
-                <Users className="h-4 w-4" /> Participantes
-              </button>
-            )}
-            {canManage && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setSettingsOpen(true)}>
-                <Settings2 className="h-4 w-4" /> Configurar
-              </button>
-            )}
-            {canWrite && (
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditor({ open: true, columnId: board.columns[0]?.columnId })}>
-                <Plus className="h-4 w-4" /> Novo card
-              </button>
-            )}
-          </div>
-        )}
+        <BoardHeader
+          board={board}
+          canWrite={canWrite}
+          canManage={canManage}
+          onNewCard={() => setEditor({ open: true, columnId: board.columns[0]?.columnId })}
+          onMembers={() => setMembersOpen(true)}
+          onSettings={() => setSettingsOpen(true)}
         />
       </div>
 
@@ -611,7 +594,7 @@ export default function AdminBoardsDetalhePage(): ReactNode {
                 {board.columns.map((column) => {
                   const cards = board.cards
                     .filter((card) => card.columnId === column.columnId)
-                    .sort((a, b) => a.position - b.position);
+                    .sort(compareBoardCards);
                   return (
                     <SortableColumn
                       key={column.columnId}
@@ -620,6 +603,7 @@ export default function AdminBoardsDetalhePage(): ReactNode {
                       board={board}
                       onCardOpen={(card, columnId) => setEditor({ open: true, card, columnId })}
                       {...(canWrite ? { onAddCard: (columnId: string) => setEditor({ open: true, columnId }) } : {})}
+                      onReload={load}
                       movedCardId={movedCardId}
                       dragOverColumnId={dragOverColumnId}
                       justMoved={movedColumnId === column.columnId}
@@ -649,7 +633,7 @@ export default function AdminBoardsDetalhePage(): ReactNode {
                     column={activeColumn}
                     cards={board.cards
                       .filter((card) => card.columnId === activeColumn.columnId)
-                      .sort((a, b) => a.position - b.position)}
+                      .sort(compareBoardCards)}
                     board={board}
                     overlay
                   />

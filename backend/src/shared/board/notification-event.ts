@@ -11,9 +11,15 @@ export interface CardStreamEvent {
   readonly cardDescription?: string;
   readonly columnId: string;
   readonly fromColumnId?: string;
+  readonly templateId?: string;
+  readonly fieldValues?: Readonly<Record<string, unknown>>;
+  readonly labelIds?: readonly string[];
+  readonly assigneeEmails?: readonly string[];
   readonly changedFieldKeys?: readonly string[];
   readonly actorLabel?: string;
   readonly occurredAt?: string;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
 }
 
 type Image = Record<string, AttributeValue>;
@@ -28,6 +34,10 @@ interface DecodedCard {
   readonly removedAt?: string;
   readonly updatedAt?: string;
   readonly createdAt?: string;
+  readonly templateId?: string;
+  readonly fieldValues?: Readonly<Record<string, unknown>>;
+  readonly labelIds?: readonly string[];
+  readonly assigneeEmails?: readonly string[];
   readonly actorLabel?: string;
   readonly image: Record<string, unknown>;
 }
@@ -46,6 +56,18 @@ function stableValue(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'undefined';
   if (Array.isArray(value)) return `[${value.map(stableValue).join(',')}]`;
   return `{${Object.keys(value as Record<string, unknown>).sort().map((key) => `${key}:${stableValue((value as Record<string, unknown>)[key])}`).join(',')}}`;
+}
+
+function imageRecord(image: Record<string, unknown> | undefined, key: string): Record<string, unknown> | undefined {
+  const value = image?.[key];
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+function imageStrings(image: Record<string, unknown> | undefined, key: string): string[] | undefined {
+  const value = image?.[key];
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
 }
 
 function actorFromImage(image: Record<string, unknown>): string | undefined {
@@ -75,6 +97,10 @@ function cardFromImage(image: Record<string, unknown> | undefined): DecodedCard 
   const updatedAt = imageString(image, 'updatedAt');
   const createdAt = imageString(image, 'createdAt');
   const actorLabel = actorFromImage(image);
+  const templateId = imageString(image, 'templateId');
+  const fieldValues = imageRecord(image, 'fieldValues');
+  const labelIds = imageStrings(image, 'labelIds');
+  const assigneeEmails = imageStrings(image, 'assigneeEmails');
   return {
     boardId,
     cardId,
@@ -85,6 +111,10 @@ function cardFromImage(image: Record<string, unknown> | undefined): DecodedCard 
     ...(removedAt !== undefined ? { removedAt } : {}),
     ...(updatedAt !== undefined ? { updatedAt } : {}),
     ...(createdAt !== undefined ? { createdAt } : {}),
+    ...(templateId !== undefined ? { templateId } : {}),
+    ...(fieldValues !== undefined ? { fieldValues } : {}),
+    ...(labelIds !== undefined ? { labelIds } : {}),
+    ...(assigneeEmails !== undefined ? { assigneeEmails } : {}),
     ...(actorLabel !== undefined ? { actorLabel } : {}),
     image,
   };
@@ -117,8 +147,14 @@ function baseEvent(eventId: string, event: BoardNotificationEvent, card: Decoded
     cardTitle: card.cardTitle,
     ...(card.cardDescription !== undefined ? { cardDescription: card.cardDescription } : {}),
     columnId: card.columnId,
+    ...(card.templateId !== undefined ? { templateId: card.templateId } : {}),
+    ...(card.fieldValues !== undefined ? { fieldValues: card.fieldValues } : {}),
+    ...(card.labelIds !== undefined ? { labelIds: card.labelIds } : {}),
+    ...(card.assigneeEmails !== undefined ? { assigneeEmails: card.assigneeEmails } : {}),
     ...(card.actorLabel !== undefined ? { actorLabel: card.actorLabel } : {}),
     ...(card.updatedAt !== undefined ? { occurredAt: card.updatedAt } : {}),
+    ...(card.createdAt !== undefined ? { createdAt: card.createdAt } : {}),
+    ...(card.updatedAt !== undefined ? { updatedAt: card.updatedAt } : {}),
   };
 }
 

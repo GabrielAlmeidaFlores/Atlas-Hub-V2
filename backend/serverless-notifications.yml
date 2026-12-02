@@ -19,6 +19,7 @@ custom:
     DataClassification: confidential
     defaultComponent: notifications
   coreStack: atlas-hub-backend-${self:provider.stage}
+  alarmEmail: ${env:OPS_ALERT_EMAIL, ''}
   esbuild:
     bundle: true
     minify: false
@@ -66,6 +67,8 @@ provider:
     RESEND_API_KEY: ${env:RESEND_API_KEY, ''}
     EMAIL_FROM: ${env:EMAIL_FROM, 'noreply@atlascomp.com.br'}
     APP_URL: ${env:APP_URL, 'https://master.d3vqf6k21x668r.amplifyapp.com'}
+    BOARD_INTEGRATION_DELIVERIES_TABLE: AtlasBoardIntegrationDeliveries-${self:provider.stage}
+    DOCUMENTS_BUCKET: atlas-hub-documents-${self:provider.stage}
 
 functions:
   boardNotificationDispatcher:
@@ -77,6 +80,7 @@ functions:
       BOARDS_TABLE: AtlasBoards-${self:provider.stage}
       BOARD_ITEMS_TABLE: AtlasBoardItems-${self:provider.stage}
       BOARD_NOTIFICATION_QUEUE_URL: !Ref BoardNotificationQueue
+      BOARD_INTEGRATION_QUEUE_URL: !Ref BoardIntegrationQueue
     events:
       - stream:
           type: dynamodb
@@ -97,8 +101,148 @@ functions:
           batchSize: 1
           maximumConcurrency: 2
 
+  boardIntegrationWorker:
+    handler: src/functions/board-integration-worker.handler
+    role: !GetAtt BoardIntegrationWorkerRole.Arn
+    timeout: 30
+    description: "Delivers board integration webhooks with HMAC and retry"
+    environment:
+      BOARDS_TABLE: AtlasBoards-${self:provider.stage}
+      BOARD_ITEMS_TABLE: AtlasBoardItems-${self:provider.stage}
+    events:
+      - sqs:
+          arn: !GetAtt BoardIntegrationQueue.Arn
+          batchSize: 1
+          maximumConcurrency: 5
+
 resources:
+  Conditions:
+    HasAlarmEmail: !Not [!Equals ['${self:custom.alarmEmail}', '']]
   Resources:
+    AtlasBoardIntegrationDeliveriesTable:
+      Type: AWS::DynamoDB::Table
+      DeletionPolicy: Retain
+      UpdateReplacePolicy: Retain
+      Properties:
+        TableName: AtlasBoardIntegrationDeliveries-${self:provider.stage}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: integrationId
+            AttributeType: S
+          - AttributeName: deliveryId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: integrationId
+            KeyType: HASH
+          - AttributeName: deliveryId
+            KeyType: RANGE
+        TimeToLiveSpecification:
+          AttributeName: expiresAt
+          Enabled: true
+
+    BoardIntegrationDLQ:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: atlas-hub-board-integrations-dlq-${self:provider.stage}.fifo
+        FifoQueue: true
+        ContentBasedDeduplication: false
+        MessageRetentionPeriod: 1209600
+        SqsManagedSseEnabled: true
+
+    BoardIntegrationQueue:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: atlas-hub-board-integrations-${self:provider.stage}.fifo
+        FifoQueue: true
+        ContentBasedDeduplication: false
+        VisibilityTimeout: 60
+        MessageRetentionPeriod: 1209600
+        SqsManagedSseEnabled: true
+        RedrivePolicy:
+          deadLetterTargetArn: !GetAtt BoardIntegrationDLQ.Arn
+          maxReceiveCount: 5
+
+    BoardIntegrationWorkerRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: atlas-board-integration-worker-${self:provider.stage}
+        AssumeRolePolicyDocument:
+          Statement:
+            - Effect: Allow
+              Principal: { Service: lambda.amazonaws.com }
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: Policy
+            PolicyDocument:
+              Statement:
+                - Effect: Allow
+                  Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                  Resource: arn:aws:logs:*:*:*
+                - Effect: Allow
+                  Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:ChangeMessageVisibility, sqs:GetQueueAttributes]
+                  Resource: !GetAtt BoardIntegrationQueue.Arn
+                - Effect: Allow
+                  Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem]
+                  Resource:
+                    - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoardItems-${self:provider.stage}'
+                - Effect: Allow
+                  Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+                  Resource:
+                    - !GetAtt AtlasBoardIntegrationDeliveriesTable.Arn
+                - Effect: Allow
+                  Action: [s3:GetObject]
+                  Resource: !Sub 'arn:aws:s3:::atlas-hub-documents-${self:provider.stage}/boards/*'
+
+    BoardIntegrationAlarmTopic:
+      Type: AWS::SNS::Topic
+      Properties:
+        TopicName: atlas-hub-board-integrations-alerts-${self:provider.stage}
+        DisplayName: Atlas Hub - Alertas de Integrações
+
+    BoardIntegrationAlarmSubscription:
+      Type: AWS::SNS::Subscription
+      Condition: HasAlarmEmail
+      Properties:
+        TopicArn: !Ref BoardIntegrationAlarmTopic
+        Protocol: email
+        Endpoint: ${self:custom.alarmEmail}
+
+    BoardIntegrationDlqAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmDescription: Mensagens acumuladas na DLQ de integrações do board
+        Namespace: AWS/SQS
+        MetricName: ApproximateNumberOfMessagesVisible
+        Dimensions:
+          - Name: QueueName
+            Value: !GetAtt BoardIntegrationDLQ.QueueName
+        Statistic: Maximum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 1
+        ComparisonOperator: GreaterThanOrEqualToThreshold
+        TreatMissingData: notBreaching
+        AlarmActions:
+          - !Ref BoardIntegrationAlarmTopic
+
+    BoardIntegrationWorkerErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmDescription: Erros no worker de integrações do board
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: !Ref BoardIntegrationWorkerLambdaFunction
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 1
+        ComparisonOperator: GreaterThanOrEqualToThreshold
+        TreatMissingData: notBreaching
+        AlarmActions:
+          - !Ref BoardIntegrationAlarmTopic
+
     BoardNotificationDLQ:
       Type: AWS::SQS::Queue
       Properties:
@@ -150,7 +294,9 @@ resources:
                     - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoardItems-${self:provider.stage}'
                 - Effect: Allow
                   Action: sqs:SendMessage
-                  Resource: !GetAtt BoardNotificationQueue.Arn
+                  Resource:
+                    - !GetAtt BoardNotificationQueue.Arn
+                    - !GetAtt BoardIntegrationQueue.Arn
 
     BoardNotificationWorkerRole:
       Type: AWS::IAM::Role
@@ -185,3 +331,23 @@ resources:
       Value: !Ref BoardNotificationDLQ
       Export:
         Name: atlas-hub-board-notification-dlq-url-${self:provider.stage}
+    BoardIntegrationQueueUrl:
+      Value: !Ref BoardIntegrationQueue
+      Export:
+        Name: atlas-hub-board-integration-queue-url-${self:provider.stage}
+    BoardIntegrationQueueArn:
+      Value: !GetAtt BoardIntegrationQueue.Arn
+      Export:
+        Name: atlas-hub-board-integration-queue-arn-${self:provider.stage}
+    BoardIntegrationDlqUrl:
+      Value: !Ref BoardIntegrationDLQ
+      Export:
+        Name: atlas-hub-board-integration-dlq-url-${self:provider.stage}
+    BoardIntegrationDlqArn:
+      Value: !GetAtt BoardIntegrationDLQ.Arn
+      Export:
+        Name: atlas-hub-board-integration-dlq-arn-${self:provider.stage}
+    BoardIntegrationAlarmTopicArn:
+      Value: !Ref BoardIntegrationAlarmTopic
+      Export:
+        Name: atlas-hub-board-integration-alarm-topic-arn-${self:provider.stage}

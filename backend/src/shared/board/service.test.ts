@@ -327,3 +327,118 @@ test('excludes removed cards from board metrics', async () => {
   assert.equal(response.metadata.totalCards, 0);
   assert.equal(response.board.cards.length, 0);
 });
+
+test('pins cards first, reorders and archives a column', async () => {
+  const { service } = createService();
+  const view = await service.createBoard({ name: 'Kanban' }, 'owner');
+  const boardId = view.board.boardId;
+  const columnId = view.columns[0]?.columnId;
+  assert.ok(columnId !== undefined);
+
+  const first = await service.createCard(boardId, { columnId, title: 'Alpha' }, 'owner');
+  const second = await service.createCard(boardId, { columnId, title: 'Beta' }, 'owner');
+  await service.updateCard(boardId, second.cardId, { pinned: true }, 'owner');
+
+  const pinned = await service.getBoard(boardId);
+  assert.deepEqual(pinned.cards.map((card) => card.cardId), [second.cardId, first.cardId]);
+
+  await service.reorderCards(boardId, { columnId, cardIds: [second.cardId, first.cardId] }, 'owner');
+  await service.updateCard(boardId, second.cardId, { pinned: false }, 'owner');
+  await service.reorderCards(boardId, { columnId, cardIds: [second.cardId, first.cardId] }, 'owner');
+  const reordered = await service.getBoard(boardId);
+  assert.deepEqual(reordered.cards.map((card) => card.cardId), [second.cardId, first.cardId]);
+
+  await service.archiveColumn(boardId, columnId);
+  const archived = await service.getBoard(boardId);
+  assert.equal(archived.columns.length, view.columns.length - 1);
+  assert.equal(archived.archivedColumns?.length, 1);
+  assert.equal(archived.cards.length, 0);
+
+  await assert.rejects(
+    () => service.moveCard(boardId, first.cardId, { columnId, position: 0 }, 'owner'),
+    ValidationError,
+  );
+
+  await service.unarchiveColumn(boardId, columnId);
+  const restored = await service.getBoard(boardId);
+  assert.equal(restored.columns.length, view.columns.length);
+  assert.equal(restored.archivedColumns?.length, 0);
+  assert.equal(restored.cards.length, 2);
+});
+
+test('preserves notification rules when a column is archived and restored', async () => {
+  const { service, repository } = createService();
+  const view = await service.createBoard({ name: 'Kanban' }, { userId: 'owner', email: 'owner@example.com' });
+  const boardId = view.board.boardId;
+  const columnId = view.columns[0]?.columnId;
+  assert.ok(columnId !== undefined);
+  await service.updateBoard(boardId, {
+    notificationRules: [{
+      id: '00000000-0000-4000-8000-000000000001',
+      event: 'CARD_CREATED',
+      recipientEmails: ['owner@example.com'],
+      enabled: true,
+    }],
+    expectedNotificationRulesVersion: 0,
+  });
+
+  await service.archiveColumn(boardId, columnId);
+  await service.unarchiveColumn(boardId, columnId);
+
+  const board = await repository.getBoard(boardId);
+  assert.equal(board?.notificationRules?.length, 1);
+});
+
+test('allows deleting a template used only by cards in archived columns', async () => {
+  const { service } = createService();
+  const view = await service.createBoard({ name: 'Kanban' }, 'owner');
+  const boardId = view.board.boardId;
+  const columnId = view.columns[0]?.columnId;
+  const template = view.templates[0];
+  assert.ok(columnId !== undefined && template !== undefined);
+  const card = await service.createCard(boardId, {
+    columnId,
+    title: 'Card arquivado',
+    templateId: template.templateId,
+  }, 'owner');
+
+  await service.archiveColumn(boardId, columnId);
+  await service.deleteTemplate(boardId, template.templateId);
+  await service.unarchiveColumn(boardId, columnId);
+
+  const restored = await service.getBoard(boardId);
+  assert.equal(restored.cards.length, 1);
+  assert.equal(restored.cards[0]?.cardId, card.cardId);
+  assert.equal(restored.cards[0]?.templateId, null);
+});
+
+test('moves multiple cards in a single operation', async () => {
+  const { service } = createService();
+  const view = await service.createBoard({ name: 'Kanban' }, 'owner');
+  const boardId = view.board.boardId;
+  const source = view.columns[0]?.columnId;
+  const target = view.columns[1]?.columnId;
+  assert.ok(source !== undefined && target !== undefined);
+  const first = await service.createCard(boardId, { columnId: source, title: 'Primeiro' }, 'owner');
+  const second = await service.createCard(boardId, { columnId: source, title: 'Segundo' }, 'owner');
+
+  await service.moveCards(boardId, { columnId: target, cardIds: [first.cardId, second.cardId] }, 'owner');
+  const moved = await service.getBoard(boardId);
+  assert.deepEqual(moved.cards.filter((card) => card.columnId === target).map((card) => card.cardId), [first.cardId, second.cardId]);
+});
+
+test('restores an archived column with a free position', async () => {
+  const { service } = createService();
+  const view = await service.createBoard({ name: 'Kanban' }, 'owner');
+  const boardId = view.board.boardId;
+  const columnId = view.columns[0]?.columnId;
+  assert.ok(columnId !== undefined);
+
+  await service.archiveColumn(boardId, columnId);
+  await service.createColumn(boardId, { name: 'Nova' });
+  await service.unarchiveColumn(boardId, columnId);
+
+  const restored = await service.getBoard(boardId);
+  const positions = restored.columns.map((column) => column.position);
+  assert.equal(new Set(positions).size, positions.length);
+});

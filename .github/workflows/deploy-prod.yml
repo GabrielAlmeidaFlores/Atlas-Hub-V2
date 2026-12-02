@@ -56,12 +56,12 @@ jobs:
             --secret-id atlas-hub/prod \
             --query SecretString --output text --region "${{ vars.AWS_REGION }}" \
             | jq -r 'to_entries[] | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
-      - name: Deploy with Serverless Framework
-        working-directory: backend
-        run: npx serverless@3 deploy --stage prod
       - name: Deploy notifications with Serverless Framework
         working-directory: backend
         run: npx serverless@3 deploy --config serverless-notifications.yml --stage prod
+      - name: Deploy with Serverless Framework
+        working-directory: backend
+        run: npx serverless@3 deploy --stage prod
       - name: Deploy analytics with Serverless Framework
         working-directory: backend
         run: npx serverless@3 deploy --config serverless-analytics.yml --stage prod
@@ -136,6 +136,22 @@ jobs:
             else echo "✗ $FUNC: $STATE"; FAIL=1; fi
           done
           exit $FAIL
+      - name: Notifications — check integration resources
+        run: |
+          STAGE=prod
+          REGION="${{ vars.AWS_REGION }}"
+          STATUS=$(aws dynamodb describe-table --table-name "AtlasBoardIntegrationDeliveries-${STAGE}" --query 'Table.TableStatus' --output text --region "$REGION")
+          [ "$STATUS" = "ACTIVE" ] && echo "✓ AtlasBoardIntegrationDeliveries-${STAGE}: ACTIVE" || { echo "✗ table: $STATUS"; exit 1; }
+          for QUEUE in "atlas-hub-board-integrations-${STAGE}.fifo" "atlas-hub-board-integrations-dlq-${STAGE}.fifo"; do
+            aws sqs get-queue-url --queue-name "$QUEUE" --region "$REGION" >/dev/null
+            echo "✓ $QUEUE: exists"
+          done
+          STATE=$(aws lambda get-function --function-name "atlas-hub-notifications-${STAGE}-boardIntegrationWorker" --query 'Configuration.State' --output text --region "$REGION")
+          [ "$STATE" = "Active" ] && echo "✓ boardIntegrationWorker: Active" || { echo "✗ worker: $STATE"; exit 1; }
+          COUNT=$(aws cloudwatch describe-alarms --region "$REGION" --query "length(MetricAlarms[?contains(AlarmName, 'BoardIntegration')])" --output text)
+          [ "$COUNT" = "2" ] && echo "✓ integration alarms: 2" || { echo "✗ integration alarms: $COUNT"; exit 1; }
+          aws sns list-topics --region "$REGION" --query "Topics[?contains(TopicArn, 'atlas-hub-board-integrations-alerts-${STAGE}')].TopicArn" --output text | grep -q .
+          echo "✓ integration alarm topic: exists"
       - name: API — GET /health
         run: |
           HTTP_CODE=$(curl -s -o /tmp/health.json -w "%{http_code}" "${{ needs.deploy-backend.outputs.api_url }}/health")

@@ -92,6 +92,7 @@ provider:
     PASSWORD_RESETS_TABLE: AtlasPasswordResets-${self:provider.stage}
     BOARDS_TABLE: AtlasBoards-${self:provider.stage}
     BOARD_ITEMS_TABLE: AtlasBoardItems-${self:provider.stage}
+    BOARD_INTEGRATION_DELIVERIES_TABLE: AtlasBoardIntegrationDeliveries-${self:provider.stage}
     LEADS_BOARD_ID: ${self:custom.leadsBoardId.${self:provider.stage}}
     API_TOKENS_TABLE: AtlasApiTokens-${self:provider.stage}
     PASSWORD_RESET_SECRET: ${env:PASSWORD_RESET_SECRET, ''}
@@ -1968,6 +1969,7 @@ resources:
                     - !GetAtt AtlasBoardsTable.Arn
                     - !GetAtt AtlasBoardItemsTable.Arn
                     - !GetAtt AtlasAdminsTable.Arn
+                    - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoardIntegrationDeliveries-${self:provider.stage}'
                 - Effect: Allow
                   Action: [s3:PutObject, s3:GetObject]
                   Resource: !Sub 'arn:aws:s3:::atlas-hub-documents-${self:provider.stage}/boards/*'
