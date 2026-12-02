@@ -167,6 +167,7 @@ export const cardUpdateSchema = z.object({
   fieldValues: z.record(fieldValueSchema).optional(),
   labelIds: z.array(z.string().uuid()).max(30).optional(),
   assigneeEmails: assigneeEmailsSchema.optional(),
+  pinned: z.boolean().optional(),
 }).strict().refine((value) => (
   value.title !== undefined
   || value.description !== undefined
@@ -174,9 +175,15 @@ export const cardUpdateSchema = z.object({
   || value.fieldValues !== undefined
   || value.labelIds !== undefined
   || value.assigneeEmails !== undefined
+  || value.pinned !== undefined
 ), {
   message: 'Informe ao menos um campo',
 });
+
+export const cardReorderSchema = z.object({
+  columnId: z.string().uuid(),
+  cardIds: z.array(z.string().uuid()).min(1),
+}).strict();
 
 export const filePresignSchema = z.object({
   fileName: z.string().trim().min(1).max(255),
@@ -198,6 +205,65 @@ export const cardMoveSchema = z.object({
   position: z.number().int().min(0),
 }).strict();
 
+export const cardMoveBatchSchema = z.object({
+  columnId: z.string().uuid(),
+  cardIds: z.array(z.string().uuid()).min(1).max(100),
+}).strict();
+
+const privateHostPattern = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|::1$|0\.0\.0\.0$)/i;
+
+function safeWebhookUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !privateHostPattern.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+const integrationFiltersSchema = z.object({
+  columnIds: z.array(z.string().uuid()).max(20).optional(),
+  labelIds: z.array(z.string().uuid()).max(20).optional(),
+}).strict();
+
+const integrationIncludeSchema = z.object({
+  cardFields: z.boolean().optional(),
+  fieldIds: z.array(z.string().uuid()).max(50).optional(),
+  labels: z.boolean().optional(),
+  assignees: z.boolean().optional(),
+  description: z.boolean().optional(),
+  changedFields: z.boolean().optional(),
+  fileLinks: z.boolean().optional(),
+}).strict();
+
+export const boardIntegrationCreateSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  url: z.string().trim().max(2048).url().refine(safeWebhookUrl, 'Use uma URL HTTPS pública'),
+  enabled: z.boolean().optional(),
+  events: z.array(z.enum(BOARD_NOTIFICATION_EVENTS)).min(1).max(BOARD_NOTIFICATION_EVENTS.length),
+  filters: integrationFiltersSchema.optional(),
+  include: integrationIncludeSchema.optional(),
+}).strict();
+
+export const boardIntegrationUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  url: z.string().trim().max(2048).url().refine(safeWebhookUrl, 'Use uma URL HTTPS pública').optional(),
+  enabled: z.boolean().optional(),
+  events: z.array(z.enum(BOARD_NOTIFICATION_EVENTS)).min(1).max(BOARD_NOTIFICATION_EVENTS.length).optional(),
+  filters: integrationFiltersSchema.optional(),
+  include: integrationIncludeSchema.optional(),
+}).strict().refine((value) => (
+  value.name !== undefined
+  || value.url !== undefined
+  || value.enabled !== undefined
+  || value.events !== undefined
+  || value.filters !== undefined
+  || value.include !== undefined
+), { message: 'Informe ao menos um campo' });
+
+export type BoardIntegrationCreateInput = z.infer<typeof boardIntegrationCreateSchema>;
+export type BoardIntegrationUpdateInput = z.infer<typeof boardIntegrationUpdateSchema>;
+
 export type BoardCreateInput = z.infer<typeof boardCreateSchema>;
 export type BoardMemberAddInput = z.infer<typeof boardMemberAddSchema>;
 export type BoardUpdateInput = z.infer<typeof boardUpdateSchema>;
@@ -210,4 +276,6 @@ export type TemplateUpdateInput = z.infer<typeof templateUpdateSchema>;
 export type CardCreateInput = z.infer<typeof cardCreateSchema>;
 export type CardUpdateInput = z.infer<typeof cardUpdateSchema>;
 export type CardMoveInput = z.infer<typeof cardMoveSchema>;
+export type CardMoveBatchInput = z.infer<typeof cardMoveBatchSchema>;
+export type CardReorderInput = z.infer<typeof cardReorderSchema>;
 export type TemplateFieldInput = z.infer<typeof templateFieldSchema>;

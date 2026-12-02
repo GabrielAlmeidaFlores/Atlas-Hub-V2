@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertCircle, Archive, ArrowRightLeft, Pencil, Plus, Trash2 } from "lucide-react";
+import { AlertCircle, Archive, ArrowRightLeft, Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import { boardsApi } from "@/services/boards";
 import { getApiErrorMessage, getApiErrorFields } from "@/services/api";
 import { useToastStore } from "@/stores/toast";
@@ -190,6 +190,7 @@ export function CardModal({
   const [fieldValues, setFieldValues] = useState<Record<string, BoardFieldValue>>({});
   const [labelIds, setLabelIds] = useState<string[]>([]);
   const [assigneeEmails, setAssigneeEmails] = useState<string[]>([]);
+  const [pinned, setPinned] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -214,6 +215,7 @@ export function CardModal({
     setFieldValues({ ...next.fieldValues });
     setLabelIds([...next.labelIds]);
     setAssigneeEmails([...next.assigneeEmails]);
+    setPinned(card?.pinned === true);
     setInitial(next);
     setError(null);
     setFieldErrors({});
@@ -379,6 +381,22 @@ export function CardModal({
       addToast({ type: "success", title: "Card arquivado" });
       await onSaved();
       onClose();
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleTogglePinned(): Promise<void> {
+    if (card === undefined || readOnly) return;
+    const next = !pinned;
+    setIsSaving(true);
+    try {
+      await boardsApi.updateCard(board.board.boardId, card.cardId, { pinned: next });
+      setPinned(next);
+      addToast({ type: "success", title: next ? "Card fixado no topo" : "Card desafixado" });
+      await onSaved();
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {
@@ -570,6 +588,12 @@ export function CardModal({
             <button type="button" className={cn("btn w-full rounded-[8px]", readOnly ? "btn-primary" : "btn-secondary")} onClick={() => void requestClose()} disabled={isSaving}>
               {readOnly ? "Fechar" : "Cancelar"}
             </button>
+            {!readOnly && card !== undefined && (
+              <button type="button" className="btn btn-outline btn-sm w-full" onClick={() => void handleTogglePinned()} disabled={isSaving}>
+                {pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+                {pinned ? "Desafixar card" : "Fixar card"}
+              </button>
+            )}
             {!readOnly && card !== undefined && (
               <button type="button" className="btn btn-outline btn-sm w-full text-status-danger" onClick={() => void handleArchive()} disabled={isSaving}>
                 <Trash2 className="h-3.5 w-3.5" /> Arquivar

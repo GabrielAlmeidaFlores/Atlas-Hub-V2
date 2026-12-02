@@ -640,6 +640,60 @@ export interface BoardNotificationRule {
   readonly recipientEmails: readonly string[];
   readonly enabled: boolean;
 }
+export interface BoardIntegrationFilters {
+  readonly columnIds: readonly string[];
+  readonly labelIds: readonly string[];
+}
+
+export interface BoardIntegrationInclude {
+  readonly cardFields: boolean;
+  readonly fieldIds: readonly string[];
+  readonly labels: boolean;
+  readonly assignees: boolean;
+  readonly description: boolean;
+  readonly changedFields: boolean;
+  readonly fileLinks: boolean;
+}
+
+export interface BoardIntegrationLastDelivery {
+  readonly deliveryId: string;
+  readonly status: "pending" | "success" | "failed" | "dead_letter";
+  readonly httpStatus?: number;
+  readonly attemptedAt: string;
+  readonly error?: string;
+}
+
+export interface BoardIntegration {
+  readonly boardId: string;
+  readonly integrationId: string;
+  readonly name: string;
+  readonly type: "webhook";
+  readonly enabled: boolean;
+  readonly url: string;
+  readonly secretSet: boolean;
+  readonly events: readonly BoardNotificationEvent[];
+  readonly filters: BoardIntegrationFilters;
+  readonly include: BoardIntegrationInclude;
+  readonly createdAt: string;
+  readonly createdBy: string;
+  readonly updatedAt: string;
+  readonly lastDelivery?: BoardIntegrationLastDelivery;
+}
+
+export interface BoardIntegrationDelivery {
+  readonly integrationId: string;
+  readonly deliveryId: string;
+  readonly boardId: string;
+  readonly cardId: string;
+  readonly event: BoardNotificationEvent | "TEST";
+  readonly status: "pending" | "success" | "failed" | "dead_letter";
+  readonly httpStatus?: number;
+  readonly attempts: number;
+  readonly error?: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly expiresAt: number;
+}
 
 export const BOARD_ICONS = [
   'layout-grid',
@@ -718,6 +772,7 @@ export interface BoardColumn {
   readonly position: number;
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly archivedAt?: string;
 }
 
 export interface BoardLabel {
@@ -757,6 +812,7 @@ export interface BoardCard {
   readonly createdBy: string;
   readonly updatedBy: string;
   readonly history?: readonly BoardCardHistoryEntry[];
+  readonly pinned?: boolean;
   readonly archivedAt?: string;
   readonly removedAt?: string;
 }
@@ -781,6 +837,7 @@ export interface Board {
 export interface BoardView {
   readonly board: Board;
   readonly columns: readonly BoardColumn[];
+  readonly archivedColumns?: readonly BoardColumn[];
   readonly labels: readonly BoardLabel[];
   readonly templates: readonly BoardTemplate[];
   readonly cards: readonly BoardCard[];

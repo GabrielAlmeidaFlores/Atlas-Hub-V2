@@ -98,6 +98,10 @@ const config: Config = {
       },
       animation: {
         "fade-in": "fadeSlideUp 0.22s ease-out both",
+        "modal-in": "modalSlideDown 0.24s cubic-bezier(0.16, 1, 0.3, 1) both",
+        "modal-out": "modalSlideUp 0.16s ease-in both",
+        "modal-overlay-in": "modalFadeIn 0.2s ease-out both",
+        "modal-overlay-out": "modalFadeOut 0.16s ease-in both",
         float: "lp-float 5s ease-in-out infinite",
         shimmer: "shimmer 1.8s ease-in-out infinite",
       },
@@ -105,6 +109,22 @@ const config: Config = {
         fadeSlideUp: {
           from: { opacity: "0", transform: "translateY(10px)" },
           to: { opacity: "1", transform: "translateY(0)" },
+        },
+        modalSlideDown: {
+          from: { opacity: "0", transform: "translateY(-14px) scale(0.985)" },
+          to: { opacity: "1", transform: "translateY(0) scale(1)" },
+        },
+        modalSlideUp: {
+          from: { opacity: "1", transform: "translateY(0) scale(1)" },
+          to: { opacity: "0", transform: "translateY(-8px) scale(0.99)" },
+        },
+        modalFadeIn: {
+          from: { opacity: "0" },
+          to: { opacity: "1" },
+        },
+        modalFadeOut: {
+          from: { opacity: "1" },
+          to: { opacity: "0" },
         },
         shimmer: {
           "0%": { backgroundPosition: "-200% 0" },

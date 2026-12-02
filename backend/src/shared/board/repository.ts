@@ -1,6 +1,8 @@
+import type { BoardIntegrationRecord } from './integration-types.js';
 import type {
   Board,
   BoardCard,
+  BoardCardHistoryEntry,
   BoardColumn,
   BoardLabel,
   BoardNotificationRule,
@@ -12,11 +14,19 @@ export type BoardLabelRecord = BoardLabel & { readonly itemKey: string };
 export type BoardTemplateRecord = BoardTemplate & { readonly itemKey: string };
 export type BoardCardRecord = BoardCard & { readonly itemKey: string };
 
+export interface BoardCardMoveUpdate {
+  readonly itemKey: string;
+  readonly columnId: string;
+  readonly position: number;
+  readonly history?: readonly BoardCardHistoryEntry[];
+}
+
 export type BoardItemRecord =
   | BoardColumnRecord
   | BoardLabelRecord
   | BoardTemplateRecord
-  | BoardCardRecord;
+  | BoardCardRecord
+  | BoardIntegrationRecord;
 
 export interface BoardRepository {
   listBoards(): Promise<readonly Board[]>;
@@ -37,5 +47,16 @@ export interface BoardRepository {
     itemKey: string,
     patch: Readonly<Record<string, unknown>>,
   ): Promise<BoardItemRecord | null>;
+  removeItemFields(
+    boardId: string,
+    itemKey: string,
+    fields: readonly string[],
+  ): Promise<BoardItemRecord | null>;
+  transactMoveCards(
+    boardId: string,
+    updates: readonly BoardCardMoveUpdate[],
+    userId: string,
+    updatedAt: string,
+  ): Promise<void>;
   deleteItem(boardId: string, itemKey: string): Promise<void>;
 }

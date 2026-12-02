@@ -34,7 +34,7 @@ export async function presignBoardFileUpload(
   };
 }
 
-export async function presignBoardFileDownload(key: string): Promise<string> {
+export async function presignBoardFileDownload(key: string, expiresInSeconds = 900): Promise<string> {
   if (!key.startsWith('boards/')) {
     throw new ValidationError([{ field: 'key', message: 'Arquivo inválido' }]);
   }
@@ -42,5 +42,5 @@ export async function presignBoardFileDownload(key: string): Promise<string> {
     Bucket: DOCUMENTS_BUCKET,
     Key: key,
   });
-  return getSignedUrl(s3, command, { expiresIn: 900 });
+  return getSignedUrl(s3, command, { expiresIn: expiresInSeconds });
 }

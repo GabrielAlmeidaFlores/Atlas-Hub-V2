@@ -84,6 +84,10 @@ Após o primeiro deploy, configure o repositório para auto-deploy:
 | `AMPLIFY_APP_ID` | ID gerado no setup (ex: `d1abc123xyz`) |
 | `ADMIN_MASTER_EMAIL` | E-mail do admin master |
 
+### Alertas operacionais
+
+O stack `serverless-notifications` cria alarmes de DLQ e de erros do worker de integrações. Para receber os alertas por e-mail, defina `OPS_ALERT_EMAIL` no Secrets Manager (`atlas-hub/prod` e `atlas-hub/dev`) ou no ambiente do deploy. Sem essa variável, os alarmes são criados, mas o tópico SNS não terá inscrição de e-mail.
+
 ### Branches
 
 | Branch | Ambiente | Trigger |

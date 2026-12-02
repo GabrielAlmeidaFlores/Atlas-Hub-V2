@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, ArchiveRestore, Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { boardsApi, type TemplateFieldInput } from "@/services/boards";
 import { ApiRequestError, getApiErrorMessage } from "@/services/api";
 import { useToastStore } from "@/stores/toast";
@@ -23,6 +23,7 @@ import { BOARD_COLUMN_COLORS, BOARD_LABEL_COLORS } from "@/types";
 import { COLUMN_COLOR_CLASSES, COLUMN_COLOR_LABELS, LABEL_COLOR_CLASSES, LABEL_COLOR_LABELS } from "../labels";
 import { boardParticipants } from "../participants";
 import { BoardNotificationRecipients } from "./board-notification-recipients";
+import { BoardIntegrations } from "./board-integrations";
 
 interface BoardSettingsProps {
   readonly open: boolean;
@@ -45,7 +46,10 @@ interface TemplateDraft {
   readonly fields: readonly FieldDraft[];
 }
 
-type Tab = "general" | "labels" | "columns" | "templates" | "notifications";
+type Tab = "general" | "labels" | "columns" | "templates" | "notifications" | "integrations";
+
+const BODY_MAX_HEIGHT_CSS = "calc(90vh - 10.5rem)";
+const BODY_MAX_HEIGHT_REM = 10.5;
 
 function fieldDraftFrom(field: BoardTemplateField): FieldDraft {
   return {
@@ -102,6 +106,26 @@ export function BoardSettings({ open, board, onClose, onSaved }: BoardSettingsPr
   const [templateInitial, setTemplateInitial] = useState<TemplateDraft | null>(null);
   const [notificationRules, setNotificationRules] = useState<BoardNotificationRule[]>([]);
   const [expectedNotificationRulesVersion, setExpectedNotificationRulesVersion] = useState(0);
+  const [bodyContent, setBodyContent] = useState<HTMLDivElement | null>(null);
+  const [bodyHeight, setBodyHeight] = useState<number | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    if (bodyContent === null) return;
+    const update = (): void => {
+      const height = Math.ceil(bodyContent.getBoundingClientRect().height);
+      const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const maxHeight = Math.max(0, window.innerHeight * 0.9 - BODY_MAX_HEIGHT_REM * rootFontSize);
+      setBodyHeight(Math.min(height, maxHeight));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(bodyContent);
+    window.addEventListener("resize", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [bodyContent]);
 
   useEffect(() => {
     if (!open) {
@@ -283,6 +307,10 @@ export function BoardSettings({ open, board, onClose, onSaved }: BoardSettingsPr
     await execute(() => boardsApi.deleteColumn(board.board.boardId, columnId), "Coluna excluída");
   }
 
+  async function restoreColumn(columnId: string): Promise<void> {
+    await execute(() => boardsApi.unarchiveColumn(board.board.boardId, columnId), "Coluna restaurada");
+  }
+
   function updateDraftField(index: number, patch: Partial<FieldDraft>): void {
     setTemplateDraft((prev) => {
       if (prev === null) return prev;
@@ -440,34 +468,46 @@ export function BoardSettings({ open, board, onClose, onSaved }: BoardSettingsPr
   }
 
   return (
-    <Modal open={open} onOpenChange={(next) => { if (!next) void requestClose(); }} title="Configurar quadro" className="max-h-[90vh] max-w-3xl overflow-y-auto">
-      <div className="mb-5 flex gap-1 border-b border-border">
-        {([
-          ["general", "Geral"],
-          ["labels", "Labels"],
-          ["columns", "Colunas"],
-          ["templates", "Templates"],
-          ["notifications", "Notificações"],
-        ] as const).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => setTab(value)}
-            className={cn(
-              "border-b-2 px-3 py-2 text-sm font-medium transition-colors",
-              tab === value ? "border-navy text-navy" : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+    <Modal open={open} onOpenChange={(next) => { if (!next) void requestClose(); }} title="Configurar quadro" className="flex max-h-[90vh] max-w-3xl flex-col overflow-hidden transition-[width,max-height,max-width] duration-200 ease-out">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="mb-5 flex shrink-0 gap-1 overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {([
+            ["general", "Geral"],
+            ["labels", "Labels"],
+            ["columns", "Colunas"],
+            ["templates", "Templates"],
+            ["notifications", "Notificações"],
+            ["integrations", "Integrações"],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setTab(value)}
+              className={cn(
+                "shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition-colors",
+                tab === value ? "border-navy text-navy" : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
-      {error !== null && <p className="mb-4 text-sm text-status-danger">{error}</p>}
+        {error !== null && <p className="mb-4 shrink-0 text-sm text-status-danger">{error}</p>}
+
+        <div
+          className="min-h-0 overflow-hidden transition-[height] duration-300 ease-out"
+          style={{
+            height: bodyHeight === undefined ? undefined : `${bodyHeight}px`,
+            maxHeight: BODY_MAX_HEIGHT_CSS,
+          }}
+        >
+          <div className="h-full overflow-y-auto pr-1">
+            <div ref={setBodyContent} className="flow-root">
 
       {tab === "general" && (
         <div className="space-y-4">
-          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+          <div className="space-y-3">
             <div className="form-group gap-1.5">
               <label className="form-label" htmlFor="board-name-config">Nome do quadro</label>
               <input
@@ -687,6 +727,22 @@ export function BoardSettings({ open, board, onClose, onSaved }: BoardSettingsPr
               </div>
             ))}
           </div>
+          {(board.archivedColumns ?? []).length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-foreground">Colunas arquivadas</p>
+              <div className="divide-y divide-border rounded-[8px] border border-border">
+                {(board.archivedColumns ?? []).map((column) => (
+                  <div key={column.columnId} className="flex items-center gap-2 p-3">
+                    <span className={cn("h-3 w-3 shrink-0 rounded-full border", COLUMN_COLOR_CLASSES[column.color ?? "slate"])} />
+                    <span className="flex-1 font-medium text-foreground">{column.name}</span>
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => void restoreColumn(column.columnId)} disabled={busy}>
+                      <ArchiveRestore className="h-3.5 w-3.5" /> Restaurar
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -807,7 +863,10 @@ export function BoardSettings({ open, board, onClose, onSaved }: BoardSettingsPr
                         id={`column-${rule.id}`}
                         value={rule.columnId ?? ""}
                         onValueChange={(value) => updateNotificationRule(rule.id, { columnId: value })}
-                        options={board.columns.map((column) => ({ value: column.columnId, label: column.name }))}
+                        options={[
+                          ...board.columns.map((column) => ({ value: column.columnId, label: column.name })),
+                          ...(board.archivedColumns ?? []).map((column) => ({ value: column.columnId, label: `${column.name} (arquivada)`, disabled: true })),
+                        ]}
                         placeholder="Selecione uma coluna"
                       />
                     </div>
@@ -845,6 +904,12 @@ export function BoardSettings({ open, board, onClose, onSaved }: BoardSettingsPr
           </div>
         </div>
       )}
+
+        {tab === "integrations" && <BoardIntegrations board={board} />}
+            </div>
+          </div>
+        </div>
+      </div>
     </Modal>
   );
 }

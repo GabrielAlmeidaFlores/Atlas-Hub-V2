@@ -510,13 +510,14 @@ function evaluateMetric(metric: MetricDefinition, context: EvaluationContext): M
 }
 
 function buildCards(items: readonly BoardItemRecord[]): { cards: MetricCard[]; columns: BoardColumn[]; labels: BoardLabel[]; templates: BoardTemplate[] } {
-  const columns = items.filter(isColumn);
+  const columns = items.filter(isColumn).filter((column) => column.archivedAt === undefined);
+  const activeColumnIds = new Set(columns.map((column) => column.columnId));
   const labels = items.filter(isLabel);
   const templates = items.filter(isTemplate);
   const columnMap = new Map(columns.map((column) => [column.columnId, column]));
   const templateMap = new Map(templates.map((template) => [template.templateId, template]));
   const labelMap = new Map(labels.map((label) => [label.labelId, label]));
-  const cards: MetricCard[] = items.filter(isCard).filter((card) => card.removedAt === undefined).map((card) => {
+  const cards: MetricCard[] = items.filter(isCard).filter((card) => card.removedAt === undefined && activeColumnIds.has(card.columnId)).map((card) => {
     const column = columnMap.get(card.columnId);
     const template = card.templateId === null || card.templateId === undefined ? undefined : templateMap.get(card.templateId);
     const labels = card.labelIds.map((labelId) => labelMap.get(labelId)).filter((label) => label !== undefined) as BoardLabel[];
