@@ -88,6 +88,30 @@ export async function buildIntegrationPayload(
   };
 }
 
+export function buildIntegrationRequest(
+  integration: BoardIntegration,
+  body: Record<string, unknown>,
+  deliveryId: string,
+  timestamp: string,
+): { readonly rawBody: string; readonly headers: Record<string, string | number> } {
+  const rawBody = JSON.stringify(body);
+  const signature = createHmac('sha256', integration.secret).update(rawBody).digest('hex');
+  const apiKey = integration.apiKey ?? '';
+  const hasApiKey = apiKey.length > 0;
+  return {
+    rawBody,
+    headers: {
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(rawBody),
+      'X-Atlas-Event': String(body['event'] ?? ''),
+      'X-Atlas-Delivery': deliveryId,
+      'X-Atlas-Timestamp': timestamp,
+      'X-Atlas-Signature': `sha256=${signature}`,
+      ...(hasApiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+    },
+  };
+}
+
 export async function postIntegrationWebhook(
   integration: BoardIntegration,
   body: Record<string, unknown>,
@@ -103,17 +127,9 @@ export async function postIntegrationWebhook(
       error: err instanceof Error ? err.message : String(err),
     };
   }
-  const rawBody = JSON.stringify(body);
   const timestamp = new Date().toISOString();
-  const signature = createHmac('sha256', integration.secret).update(rawBody).digest('hex');
-  const headers = {
-    'Content-Type': 'application/json',
-    'Content-Length': Buffer.byteLength(rawBody),
-    'X-Atlas-Event': String(body['event'] ?? ''),
-    'X-Atlas-Delivery': deliveryId,
-    'X-Atlas-Timestamp': timestamp,
-    'X-Atlas-Signature': `sha256=${signature}`,
-  };
+  const request = buildIntegrationRequest(integration, body, deliveryId, timestamp);
+  const { rawBody, headers } = request;
   let lastError: unknown;
   for (const target of resolved.addresses.slice(0, 3)) {
     try {

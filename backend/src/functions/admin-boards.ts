@@ -154,8 +154,9 @@ function boardRequirement(event: APIGatewayProxyEvent): 'view' | 'write' | 'mana
 type UserDirectory = () => Promise<readonly Admin[]>;
 
 function publicIntegration(integration: BoardIntegration): Record<string, unknown> {
-  const { secret: _secret, ...rest } = integration;
-  return { ...rest, secretSet: true };
+  const { secret: _secret, apiKey, ...rest } = integration;
+  const apiKeySet = apiKey !== undefined && apiKey.length > 0;
+  return { ...rest, secretSet: true, apiKeySet };
 }
 
 
