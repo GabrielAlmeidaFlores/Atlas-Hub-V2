@@ -66,8 +66,8 @@ async function sendIntegrationMessages(messages: readonly ReturnType<typeof buil
     const chunk = messages.slice(offset, offset + 10);
     const result = await sqs.send(new SendMessageBatchCommand({
       QueueUrl: BOARD_INTEGRATION_QUEUE_URL,
-      Entries: chunk.map((message) => ({
-        Id: message.deliveryId,
+      Entries: chunk.map((message, index) => ({
+        Id: `integration-${String(index)}`,
         MessageBody: JSON.stringify(message),
         MessageGroupId: `${message.boardId}:${message.integrationId}`,
         MessageDeduplicationId: message.deliveryId,
