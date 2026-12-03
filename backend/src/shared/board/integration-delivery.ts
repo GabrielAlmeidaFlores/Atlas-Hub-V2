@@ -47,13 +47,15 @@ export async function finishDelivery(input: {
   readonly httpStatus?: number;
   readonly error?: string;
 }): Promise<void> {
+  const names: Record<string, string> = { '#status': 'status' };
+  if (input.error !== undefined) names['#error'] = 'error';
   await db.send(new UpdateCommand({
     TableName: Tables.BOARD_INTEGRATION_DELIVERIES,
     Key: { integrationId: input.integrationId, deliveryId: input.deliveryId },
     UpdateExpression: 'SET #status = :status, updatedAt = :now, expiresAt = :expiresAt' +
       (input.httpStatus !== undefined ? ', httpStatus = :httpStatus' : '') +
       (input.error !== undefined ? ', #error = :error' : ''),
-    ExpressionAttributeNames: { '#status': 'status', '#error': 'error' },
+    ExpressionAttributeNames: names,
     ExpressionAttributeValues: {
       ':status': input.status,
       ':now': new Date().toISOString(),

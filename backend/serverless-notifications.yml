@@ -184,6 +184,7 @@ resources:
                 - Effect: Allow
                   Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem]
                   Resource:
+                    - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoards-${self:provider.stage}'
                     - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoardItems-${self:provider.stage}'
                 - Effect: Allow
                   Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
