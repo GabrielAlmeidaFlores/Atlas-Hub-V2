@@ -70,13 +70,18 @@ export class MemoryBoardRepository implements BoardRepository {
     boardId: string,
     itemKey: string,
     patch: Readonly<Record<string, unknown>>,
+    removeFields: readonly string[] = [],
   ): Promise<BoardItemRecord | null> {
     const board = this.items.get(boardId);
     const current = board?.get(itemKey);
     if (current === undefined) return null;
-    const next = { ...current, ...patch } as BoardItemRecord;
-    board?.set(itemKey, next);
-    return next;
+    const next = { ...current, ...patch } as Record<string, unknown>;
+    for (const field of removeFields) {
+      delete next[field];
+    }
+    const record = next as unknown as BoardItemRecord;
+    board?.set(itemKey, record);
+    return record;
   }
 
   async removeItemFields(

@@ -236,9 +236,15 @@ const integrationIncludeSchema = z.object({
   fileLinks: z.boolean().optional(),
 }).strict();
 
+const integrationApiKeySchema = z.string().trim().max(512).refine(
+  (value) => !/[\r\n]/.test(value),
+  'API key não pode conter quebra de linha',
+).optional();
+
 export const boardIntegrationCreateSchema = z.object({
   name: z.string().trim().min(2).max(80),
   url: z.string().trim().max(2048).url().refine(safeWebhookUrl, 'Use uma URL HTTPS pública'),
+  apiKey: integrationApiKeySchema,
   enabled: z.boolean().optional(),
   events: z.array(z.enum(BOARD_NOTIFICATION_EVENTS)).min(1).max(BOARD_NOTIFICATION_EVENTS.length),
   filters: integrationFiltersSchema.optional(),
@@ -248,6 +254,7 @@ export const boardIntegrationCreateSchema = z.object({
 export const boardIntegrationUpdateSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   url: z.string().trim().max(2048).url().refine(safeWebhookUrl, 'Use uma URL HTTPS pública').optional(),
+  apiKey: integrationApiKeySchema,
   enabled: z.boolean().optional(),
   events: z.array(z.enum(BOARD_NOTIFICATION_EVENTS)).min(1).max(BOARD_NOTIFICATION_EVENTS.length).optional(),
   filters: integrationFiltersSchema.optional(),
@@ -255,6 +262,7 @@ export const boardIntegrationUpdateSchema = z.object({
 }).strict().refine((value) => (
   value.name !== undefined
   || value.url !== undefined
+  || value.apiKey !== undefined
   || value.enabled !== undefined
   || value.events !== undefined
   || value.filters !== undefined

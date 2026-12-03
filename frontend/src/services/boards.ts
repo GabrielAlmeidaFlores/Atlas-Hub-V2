@@ -113,6 +113,7 @@ export interface CardMoveBatchInput {
 export interface BoardIntegrationInput {
   readonly name: string;
   readonly url: string;
+  readonly apiKey?: string;
   readonly enabled?: boolean;
   readonly events: readonly BoardNotificationEvent[];
   readonly filters?: BoardIntegrationFilters;

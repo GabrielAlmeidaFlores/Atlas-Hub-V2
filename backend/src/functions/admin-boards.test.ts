@@ -415,3 +415,30 @@ test('updates notification rules and rejects stale versions', async () => {
   }));
   assert.equal(stale.statusCode, 409);
 });
+
+test('exposes apiKeySet without leaking the integration api key', async () => {
+  const handler = makeHandler();
+  const createdBoard = await handler(makeEvent('POST', '/admin/boards', { body: { name: 'Integrações' } }));
+  const boardId = (bodyOf(createdBoard) as { board: { board: { boardId: string } } }).board.board.boardId;
+  const created = await handler(makeEvent('POST', '/admin/boards/{boardId}/integrations', {
+    params: { boardId },
+    body: {
+      name: 'Conector',
+      url: 'https://8.8.8.8/hook',
+      apiKey: 'wpp_secret',
+      events: ['CARD_CREATED'],
+    },
+  }));
+  assert.equal(created.statusCode, 201);
+  const integration = (bodyOf(created) as { integration: Record<string, unknown> }).integration;
+  assert.equal(integration['apiKeySet'], true);
+  assert.equal('apiKey' in integration, false);
+
+  const listed = await handler(makeEvent('GET', '/admin/boards/{boardId}/integrations', {
+    params: { boardId },
+  }));
+  assert.equal(listed.statusCode, 200);
+  const integrations = (bodyOf(listed) as { integrations: Record<string, unknown>[] }).integrations;
+  assert.equal(integrations[0]?.['apiKeySet'], true);
+  assert.equal('apiKey' in (integrations[0] ?? {}), false);
+});

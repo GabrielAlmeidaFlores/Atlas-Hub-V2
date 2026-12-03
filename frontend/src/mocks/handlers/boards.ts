@@ -447,6 +447,7 @@ function createSeed(): void {
     createdBy: "admin@atlashub.com",
     updatedAt: timestamp,
     secretSet: true,
+    apiKeySet: false,
   };
   store.integrations.push(integration);
   addMockDelivery(integration, "CARD_MOVED_TO_COLUMN", "failed", 503, "HTTP 503");
@@ -501,6 +502,7 @@ const EMPTY_INTEGRATION_INCLUDE: BoardIntegrationInclude = {
 interface MockIntegrationInput {
   readonly name: string;
   readonly url: string;
+  readonly apiKey?: string;
   readonly enabled?: boolean;
   readonly events: readonly BoardNotificationEvent[];
   readonly filters?: { readonly columnIds?: readonly string[]; readonly labelIds?: readonly string[] };
@@ -508,8 +510,8 @@ interface MockIntegrationInput {
 }
 
 function publicIntegration(integration: MockIntegration): BoardIntegration {
-  const { secret: _secret, ...rest } = integration;
-  return rest;
+  const { secret: _secret, apiKey, ...rest } = integration;
+  return { ...rest, apiKeySet: apiKey !== undefined && apiKey.length > 0 };
 }
 
 function manageIntegrationView(boardId: string, email: string): BoardView | null {
@@ -527,6 +529,7 @@ function createMockIntegration(boardId: string, input: MockIntegrationInput, ema
     enabled: input.enabled ?? true,
     url: input.url.trim(),
     secret: crypto.randomUUID().replaceAll("-", ""),
+    ...(input.apiKey === undefined || input.apiKey.length === 0 ? {} : { apiKey: input.apiKey }),
     events: input.events,
     filters: {
       columnIds: [...(input.filters?.columnIds ?? [])],
@@ -537,6 +540,7 @@ function createMockIntegration(boardId: string, input: MockIntegrationInput, ema
     createdBy: email,
     updatedAt: timestamp,
     secretSet: true,
+    apiKeySet: input.apiKey !== undefined && input.apiKey.length > 0,
   };
 }
 
@@ -544,6 +548,7 @@ function applyIntegrationInput(integration: MockIntegration, input: MockIntegrat
   Object.assign(integration, {
     name: input.name.trim(),
     url: input.url.trim(),
+    ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
     enabled: input.enabled ?? integration.enabled,
     events: input.events,
     filters: {

@@ -34,6 +34,7 @@ export interface BoardIntegration {
   readonly enabled: boolean;
   readonly url: string;
   readonly secret: string;
+  readonly apiKey?: string;
   readonly events: readonly BoardNotificationEvent[];
   readonly filters: BoardIntegrationFilters;
   readonly include: BoardIntegrationInclude;

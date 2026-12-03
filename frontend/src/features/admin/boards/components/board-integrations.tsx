@@ -65,6 +65,9 @@ function buildIntegrationCurlPreview(input: {
   readonly name: string;
   readonly enabled: boolean;
   readonly url: string;
+  readonly apiKey: string;
+  readonly hasStoredApiKey: boolean;
+  readonly removeApiKey: boolean;
   readonly events: readonly BoardNotificationEvent[];
   readonly columnIds: readonly string[];
   readonly labelIds: readonly string[];
@@ -115,11 +118,20 @@ function buildIntegrationCurlPreview(input: {
   const targetUrl = input.url.trim().length > 0 ? input.url.trim() : "https://seu-endpoint.com/webhook";
   const body = JSON.stringify(payload, null, 2);
   const integrationName = input.name.trim().length > 0 ? input.name.trim() : "Nova integração";
+  const apiKey = input.apiKey.trim();
+  const hasApiKey = apiKey.length > 0;
+  const hasStoredApiKey = input.hasStoredApiKey && !input.removeApiKey && !hasApiKey;
+  const authorizationHeader = hasApiKey
+    ? `Authorization: Bearer ${apiKey}`
+    : hasStoredApiKey
+      ? "Authorization: Bearer <api-key-configurada>"
+      : null;
   return [
     `# Integração: ${integrationName}`,
     input.enabled ? "# Status: ativa" : "# Status: inativa — nenhum evento será enviado",
     `curl -X POST ${shellQuote(targetUrl)} \\`,
     `  -H ${shellQuote("Content-Type: application/json")} \\`,
+    ...(authorizationHeader === null ? [] : [`  -H ${shellQuote(authorizationHeader)} \\`]),
     `  -H ${shellQuote(`X-Atlas-Event: ${event}`)} \\`,
     `  -H ${shellQuote("X-Atlas-Delivery: exemplo-de-delivery-id")} \\`,
     `  -H ${shellQuote("X-Atlas-Timestamp: 2026-12-02T12:00:00.000Z")} \\`,
@@ -150,6 +162,8 @@ export function BoardIntegrations({ board }: { readonly board: BoardView }): Rea
   const [editing, setEditing] = useState<BoardIntegration | null>(null);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [removeApiKey, setRemoveApiKey] = useState(false);
   const [enabled, setEnabled] = useState(true);
   const [events, setEvents] = useState<readonly BoardNotificationEvent[]>(["CARD_CREATED"]);
   const [columnIds, setColumnIds] = useState<readonly string[]>([]);
@@ -168,6 +182,9 @@ export function BoardIntegrations({ board }: { readonly board: BoardView }): Rea
     name,
     enabled,
     url,
+    apiKey,
+    hasStoredApiKey: editing?.apiKeySet === true,
+    removeApiKey,
     events,
     columnIds,
     labelIds,
@@ -201,6 +218,8 @@ export function BoardIntegrations({ board }: { readonly board: BoardView }): Rea
     setEditing(null);
     setName("");
     setUrl("");
+    setApiKey("");
+    setRemoveApiKey(false);
     setEnabled(true);
     setEvents(["CARD_CREATED"]);
     setColumnIds([]);
@@ -214,6 +233,8 @@ export function BoardIntegrations({ board }: { readonly board: BoardView }): Rea
     setEditing(item);
     setName(item.name);
     setUrl(item.url);
+    setApiKey("");
+    setRemoveApiKey(false);
     setEnabled(item.enabled);
     setEvents(item.events);
     setColumnIds(item.filters.columnIds);
@@ -245,9 +266,13 @@ export function BoardIntegrations({ board }: { readonly board: BoardView }): Rea
   async function save(): Promise<void> {
     if (name.trim().length < 2) return addToast({ type: "error", title: "Informe um nome" });
     if (events.length === 0) return addToast({ type: "error", title: "Selecione ao menos um evento" });
+    const trimmedApiKey = apiKey.trim();
+    const hasApiKey = trimmedApiKey.length > 0;
+    const shouldRemoveApiKey = removeApiKey && editing?.apiKeySet === true && !hasApiKey;
     const input: BoardIntegrationInput = {
       name: name.trim(),
       url: url.trim(),
+      ...(hasApiKey ? { apiKey: trimmedApiKey } : shouldRemoveApiKey ? { apiKey: "" } : {}),
       enabled,
       events,
       filters: { columnIds, labelIds },
@@ -267,6 +292,8 @@ export function BoardIntegrations({ board }: { readonly board: BoardView }): Rea
       setEditing(null);
       setName("");
       setUrl("");
+      setApiKey("");
+      setRemoveApiKey(false);
       setEvents(["CARD_CREATED"]);
       setColumnIds([]);
       setLabelIds([]);
@@ -359,6 +386,22 @@ export function BoardIntegrations({ board }: { readonly board: BoardView }): Rea
             <label className="form-group"><span className="form-label">Nome</span><input className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} /></label>
             <label className="form-group"><span className="form-label">URL HTTPS</span><input className="field" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://..." /></label>
           </div>
+          <label className="form-group">
+            <span className="form-label">API key para envio (opcional)</span>
+            <input
+              type="password"
+              className="field"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              placeholder={editing?.apiKeySet === true ? "Deixe em branco para manter a atual" : "wpp_..."}
+              autoComplete="new-password"
+              maxLength={512}
+            />
+            <span className="mt-1 block text-[11px] text-muted-foreground">Enviada no header Authorization: Bearer &lt;api-key&gt;. O corpo continua sendo o evento do quadro; para o conector WhatsApp é necessário um adaptador de payload.</span>
+          </label>
+          {editing?.apiKeySet === true && (
+            <label className="flex items-center gap-2 text-sm text-foreground"><input type="checkbox" checked={removeApiKey} onChange={(event) => setRemoveApiKey(event.target.checked)} /> Remover API key existente</label>
+          )}
           <label className="flex items-center gap-2 text-sm text-foreground"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> Integração ativa</label>
           <div>
             <p className="form-label">Eventos</p>
@@ -416,6 +459,7 @@ export function BoardIntegrations({ board }: { readonly board: BoardView }): Rea
               <div className="min-w-0">
                 <p className="font-semibold text-foreground">{item.name}</p>
                 <p className="truncate text-xs text-muted-foreground">{item.url}</p>
+                <p className="text-[11px] text-muted-foreground">{item.apiKeySet ? "API key configurada" : "Sem API key"}</p>
                 <p className={`mt-1 flex items-center gap-1 text-[11px] ${statusClass(item)}`}><Clock3 className="h-3 w-3" /> {statusLabel(item)}</p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">

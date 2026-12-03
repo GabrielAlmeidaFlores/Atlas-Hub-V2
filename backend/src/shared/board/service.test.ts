@@ -427,6 +427,36 @@ test('moves multiple cards in a single operation', async () => {
   assert.deepEqual(moved.cards.filter((card) => card.columnId === target).map((card) => card.cardId), [first.cardId, second.cardId]);
 });
 
+test('creates, preserves and clears an integration api key', async () => {
+  const { service, repository } = createService();
+  const actor = { userId: 'admin-1', email: 'admin@example.com' };
+  const view = await service.createBoard({ name: 'Integrações' }, actor);
+  const boardId = view.board.boardId;
+  const created = await service.createIntegration(boardId, {
+    name: 'Conector',
+    url: 'https://8.8.8.8/hook',
+    apiKey: 'wpp_secret',
+    events: ['CARD_CREATED'],
+  }, actor);
+
+  assert.equal(created.apiKey, 'wpp_secret');
+
+  const renamed = await service.updateIntegration(boardId, created.integrationId, {
+    name: 'Conector renomeado',
+  }, actor);
+  assert.equal(renamed.apiKey, 'wpp_secret');
+
+  const cleared = await service.updateIntegration(boardId, created.integrationId, {
+    apiKey: '',
+  }, actor);
+  assert.equal(cleared.apiKey, undefined);
+
+  const items = await repository.listItems(boardId);
+  const record = items.find((item) => item.itemKey === `INTEGRATION#${created.integrationId}`);
+  assert.ok(record !== undefined);
+  assert.equal('apiKey' in record, false);
+});
+
 test('restores an archived column with a free position', async () => {
   const { service } = createService();
   const view = await service.createBoard({ name: 'Kanban' }, 'owner');

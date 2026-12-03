@@ -671,6 +671,7 @@ export interface BoardIntegration {
   readonly enabled: boolean;
   readonly url: string;
   readonly secretSet: boolean;
+  readonly apiKeySet: boolean;
   readonly events: readonly BoardNotificationEvent[];
   readonly filters: BoardIntegrationFilters;
   readonly include: BoardIntegrationInclude;

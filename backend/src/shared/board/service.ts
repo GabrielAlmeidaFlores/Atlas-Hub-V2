@@ -826,6 +826,7 @@ export class BoardService {
     await assertIntegrationUrl(input.url);
     const items = await this.repository.listItems(boardId);
     const timestamp = now();
+    const apiKey = input.apiKey ?? '';
     const integration: BoardIntegrationRecord = {
       boardId,
       integrationId: uuidv4(),
@@ -834,6 +835,7 @@ export class BoardService {
       enabled: input.enabled ?? true,
       url: input.url,
       secret: randomBytes(32).toString('hex'),
+      ...(apiKey.length > 0 ? { apiKey } : {}),
       events: input.events,
       filters: {
         columnIds: input.filters?.columnIds ?? [],
@@ -873,6 +875,7 @@ export class BoardService {
       ...current,
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.url !== undefined ? { url: input.url } : {}),
+      ...(input.apiKey !== undefined ? { apiKey: input.apiKey } : {}),
       ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
       ...(input.events !== undefined ? { events: input.events } : {}),
       ...(input.filters !== undefined ? {
@@ -895,15 +898,22 @@ export class BoardService {
       updatedAt: now(),
     };
     const normalized = this.validateIntegration(next, items);
-    const updated = await this.repository.updateItem(boardId, current.itemKey, {
-      name: normalized.name,
-      url: normalized.url,
-      enabled: normalized.enabled,
-      events: normalized.events,
-      filters: normalized.filters,
-      include: normalized.include,
-      updatedAt: normalized.updatedAt,
-    });
+    const isClearingApiKey = input.apiKey !== undefined && input.apiKey.length === 0;
+    const updated = await this.repository.updateItem(
+      boardId,
+      current.itemKey,
+      {
+        name: normalized.name,
+        url: normalized.url,
+        ...(input.apiKey !== undefined && !isClearingApiKey ? { apiKey: normalized.apiKey } : {}),
+        enabled: normalized.enabled,
+        events: normalized.events,
+        filters: normalized.filters,
+        include: normalized.include,
+        updatedAt: normalized.updatedAt,
+      },
+      isClearingApiKey ? ['apiKey'] : [],
+    );
     if (updated === null) throw new BoardNotFoundError('Integração não encontrada');
     return withoutIntegrationKey(updated as BoardIntegrationRecord) as BoardIntegration;
   }

@@ -16,13 +16,16 @@ import type {
   BoardRepository,
 } from './repository.js';
 
-function updateExpression(patch: Readonly<Record<string, unknown>>): {
+function updateExpression(
+  patch: Readonly<Record<string, unknown>>,
+  removeFields: readonly string[] = [],
+): {
   readonly expression: string;
   readonly names: Record<string, string>;
   readonly values: Record<string, unknown>;
 } | null {
   const entries = Object.entries(patch).filter(([, value]) => value !== undefined);
-  if (entries.length === 0) return null;
+  if (entries.length === 0 && removeFields.length === 0) return null;
   const names: Record<string, string> = {};
   const values: Record<string, unknown> = {};
   const sets = entries.map(([key, value], index) => {
@@ -30,8 +33,15 @@ function updateExpression(patch: Readonly<Record<string, unknown>>): {
     values[`:v${String(index)}`] = value;
     return `#f${String(index)} = :v${String(index)}`;
   });
+  const removes = removeFields.map((field, index) => {
+    names[`#r${String(index)}`] = field;
+    return `#r${String(index)}`;
+  });
   return {
-    expression: `SET ${sets.join(', ')}`,
+    expression: [
+      ...(sets.length === 0 ? [] : [`SET ${sets.join(', ')}`]),
+      ...(removes.length === 0 ? [] : [`REMOVE ${removes.join(', ')}`]),
+    ].join(' '),
     names,
     values,
   };
@@ -148,8 +158,9 @@ export class DynamoBoardRepository implements BoardRepository {
     boardId: string,
     itemKey: string,
     patch: Readonly<Record<string, unknown>>,
+    removeFields: readonly string[] = [],
   ): Promise<BoardItemRecord | null> {
-    const update = updateExpression(patch);
+    const update = updateExpression(patch, removeFields);
     if (update === null) return null;
     const result = await db.send(new UpdateCommand({
       TableName: Tables.BOARD_ITEMS,

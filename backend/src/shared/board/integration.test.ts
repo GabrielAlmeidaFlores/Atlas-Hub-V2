@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { matchesIntegration, integrationDeliveryId } from './integration-message.js';
+import { buildIntegrationRequest } from './integration-payload.js';
 import type { BoardIntegration } from './integration-types.js';
 import type { CardStreamEvent } from './notification-event.js';
 
@@ -43,4 +44,33 @@ test('creates sortable and stable delivery ids', () => {
   const second = integrationDeliveryId('event-1', integration.integrationId, '2026-12-02T12:05:00.000Z');
   assert.equal(first, integrationDeliveryId('event-1', integration.integrationId, '2026-12-02T12:00:00.000Z'));
   assert.ok(first < second);
+});
+
+test('adds bearer authorization when an api key is configured', () => {
+  const request = buildIntegrationRequest(
+    { ...integration, apiKey: 'wpp_test_key' },
+    { event: 'CARD_UPDATED' },
+    'delivery-1',
+    '2026-12-02T12:00:00.000Z',
+  );
+  assert.equal(request.headers['Authorization'], 'Bearer wpp_test_key');
+  assert.equal(request.headers['X-Atlas-Delivery'], 'delivery-1');
+  assert.equal(typeof request.headers['X-Atlas-Signature'], 'string');
+});
+
+test('omits authorization when the api key is empty or missing', () => {
+  const withoutKey = buildIntegrationRequest(
+    integration,
+    { event: 'CARD_UPDATED' },
+    'delivery-1',
+    '2026-12-02T12:00:00.000Z',
+  );
+  const withEmptyKey = buildIntegrationRequest(
+    { ...integration, apiKey: '' },
+    { event: 'CARD_UPDATED' },
+    'delivery-1',
+    '2026-12-02T12:00:00.000Z',
+  );
+  assert.equal('Authorization' in withoutKey.headers, false);
+  assert.equal('Authorization' in withEmptyKey.headers, false);
 });

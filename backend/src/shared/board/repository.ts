@@ -46,6 +46,7 @@ export interface BoardRepository {
     boardId: string,
     itemKey: string,
     patch: Readonly<Record<string, unknown>>,
+    removeFields?: readonly string[],
   ): Promise<BoardItemRecord | null>;
   removeItemFields(
     boardId: string,
