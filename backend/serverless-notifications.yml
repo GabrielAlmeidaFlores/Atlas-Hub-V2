@@ -19,7 +19,7 @@ custom:
     DataClassification: confidential
     defaultComponent: notifications
   coreStack: atlas-hub-backend-${self:provider.stage}
-  alarmEmail: ${env:OPS_ALERT_EMAIL, ''}
+  alarmEmail: ${env:OPS_ALERT_EMAIL, 'gabrielalmeidaflores@hotmail.com'}
   esbuild:
     bundle: true
     minify: false
