@@ -36,7 +36,7 @@ export default function AdminDashboardPage(): ReactNode {
       .finally(() => setIsLoading(false));
   }, []);
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) return <SkeletonPage stats={6} statsWithSublabel={false} statsClassName="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6" cards={{ count: 2, className: "gap-6 min-h-[575px] lg:grid-cols-2", lines: 20 }} />;
 
   return (
     <div className="animate-in">

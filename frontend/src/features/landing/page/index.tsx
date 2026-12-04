@@ -1,25 +1,9 @@
 import { type ReactNode, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import {
-  ArrowRight,
-  CheckCircle,
-  ChevronDown,
-  TrendingUp,
-  Banknote,
-  FileCheck,
-  Clock,
-  Lock,
-  Scale,
-  BadgeCheck,
-  Layers,
-} from "lucide-react";
 import { AnimateIn } from "@/components/animate-in";
-import { WhatsappLink } from "@/components/shared/whatsapp-cta";
 import { MarketingShell } from "@/features/landing/components/marketing-shell";
 import { CvmBanner } from "@/features/landing/components/cvm-banner";
 import { ProjetosAtlas } from "@/features/landing/components/projetos-atlas";
-import { hasWhatsappSupport } from "@/lib/whatsapp";
-import { cn } from "@/lib/utils";
 import { useLandingAnalytics } from "@/lib/analytics/use-landing-analytics";
 
 function ScrollToHash(): ReactNode {

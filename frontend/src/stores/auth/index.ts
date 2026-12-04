@@ -65,9 +65,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
 
     const { signIn, signOut, fetchAuthSession } = await import("@aws-amplify/auth");
-    try {
-      await signOut({ global: false });
-    } catch {}
+    await signOut({ global: false }).catch(() => undefined);
 
     const result = await signIn({ username: email.trim().toLowerCase(), password });
 

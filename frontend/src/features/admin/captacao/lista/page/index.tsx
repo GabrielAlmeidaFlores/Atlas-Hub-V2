@@ -77,7 +77,7 @@ export default function AdminCaptacaoListaPage(): ReactNode {
       .finally(() => setIsLoading(false));
   }, []);
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) return <SkeletonPage headerAction={false} stats={3} statsClassName="grid-cols-1 sm:grid-cols-3" table={{ columns: 6 }} sections={1} />;
   if (data === null) {
     return (
       <div className="animate-in">

@@ -19,6 +19,7 @@ Espelha o system design do **PULSE-IPS**. Só a marca Atlas muda (navy/gold + lo
 7. Listas: `FilterBar` + `DataTable` (`components/ui/filter-bar`, `data-table`) — chrome afiado PULSE.
 8. Landing: utilitários `lp-*` + `AnimateIn`.
 9. Ações positivas de decisão: `bg-status-success` ou `btn-primary` — não `green-600`.
+10. **Loading skeletons espelham o layout final.** Mesmo grid/colunas, quantidade de cards, linhas e altura; preserve o header e use `SkeletonPage` com `stats`, `toolbar`, `table`, `sections` e `cards` correspondentes. Nunca use o skeleton genérico de KPI+tabela em páginas de cards, detalhe ou dashboard com estrutura diferente.
 
 ## Status da paridade (2026-07-17)
 

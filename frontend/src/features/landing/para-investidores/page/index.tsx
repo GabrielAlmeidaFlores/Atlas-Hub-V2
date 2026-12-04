@@ -2,7 +2,6 @@ import { type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { AnimateIn } from "@/components/animate-in";
-import { WhatsappLink } from "@/components/shared/whatsapp-cta";
 import { MarketingShell } from "@/features/landing/components/marketing-shell";
 import { CvmBanner } from "@/features/landing/components/cvm-banner";
 import { ProjetosAtlas } from "@/features/landing/components/projetos-atlas";

@@ -13,7 +13,7 @@ import { getApiErrorMessage } from "@/services/api";
 import { useToastStore } from "@/stores/toast";
 import { PageHeader } from "@/components/ui/page-header";
 import { setBreadcrumbLeaf } from "@/components/shared/app-breadcrumb";
-import { SkeletonPage } from "@/components/ui/skeleton";
+import { Skeleton, SkeletonPage } from "@/components/ui/skeleton";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -192,7 +192,7 @@ export default function BoardMetricsPage(): ReactNode {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [days, setDays] = useState("30");
-  const [variableValues, setVariableValues] = useState<Record<string, string[]>>({});
+  const [variableValues] = useState<Record<string, string[]>>({});
   const [editing, setEditing] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -358,7 +358,35 @@ export default function BoardMetricsPage(): ReactNode {
     if (confirmed && dashboard !== null) updatePanels(dashboard.panelDefinitions.filter((item) => item.panelId !== panel.panelId));
   }
 
-  if (isLoading && data === null) return <SkeletonPage />;
+  if (isLoading && data === null) {
+    return (
+      <SkeletonPage
+        contentClassName="page-content-wide space-y-4 pb-10"
+        headerAction
+        children={
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[9px] border border-border bg-card px-4 py-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-4 w-20" />
+                <Skeleton className="h-4 w-32" />
+              </div>
+              <Skeleton className="h-9 w-48" />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {[0, 1, 2, 3, 4, 5].map((item) => (
+                <div key={item} className="card min-h-[220px] p-5">
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="mt-4 h-24 w-full" />
+                  <Skeleton className="mt-3 h-3 w-2/3" />
+                </div>
+              ))}
+            </div>
+          </>
+        }
+      />
+    );
+  }
   if (error !== null || data === null || dashboard === null) return <div className="page-content"><p className="text-sm text-status-danger">{error ?? "Não foi possível carregar as métricas."}</p></div>;
 
   return (

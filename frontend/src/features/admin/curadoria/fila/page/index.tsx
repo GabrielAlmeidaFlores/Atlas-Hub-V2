@@ -58,7 +58,7 @@ export default function AdminCuradoriaFilaPage(): ReactNode {
     });
   }, [projetos, filters]);
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) return <SkeletonPage headerAction={false} toolbar table={{ columns: 6 }} />;
 
   function setFilter(key: string, value: string | null): void {
     setFilters((prev) => {

@@ -70,7 +70,7 @@ export default function IncorporadoraDashboardPage(): ReactNode {
     });
   }, [projetos, filters]);
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) return <SkeletonPage stats={4} statsClassName="grid-cols-2 lg:grid-cols-4" toolbar table={{ columns: 6 }} />;
 
   const total = projetos.length;
 

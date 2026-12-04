@@ -28,7 +28,7 @@ import { getApiErrorMessage } from "@/services/api";
 import { useToastStore } from "@/stores/toast";
 import type { BoardAccessRole, BoardCard, BoardColumn, BoardFieldValue, BoardView } from "@/types";
 import { PageHeader } from "@/components/ui/page-header";
-import { SkeletonPage } from "@/components/ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { setBreadcrumbLeaf } from "@/components/shared/app-breadcrumb";
 import { cn } from "@/lib/utils";
 import { COLUMN_COLOR_CLASSES, LABEL_COLOR_CLASSES, LABEL_TEXT_CLASSES } from "../../labels";
@@ -541,7 +541,49 @@ export default function AdminBoardsDetalhePage(): ReactNode {
     }
   }
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) {
+    return (
+      <div className="animate-in flex h-full min-h-0 flex-col">
+        <div className="shrink-0">
+          <div className="page-header">
+            <div className="page-rail py-5">
+              <div className="min-w-0 space-y-1">
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="hidden h-4 w-64 sm:block" />
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                <Skeleton className="h-[30px] w-24" />
+                <Skeleton className="h-[30px] w-24" />
+                <Skeleton className="h-[30px] w-24" />
+                <Skeleton className="h-[30px] w-28" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="flex min-h-0 w-full flex-1 flex-col py-4">
+          <div className="min-h-0 w-full flex-1 overflow-x-auto overflow-y-hidden pb-3">
+            <div className="flex h-full min-h-0 w-max min-w-full items-start gap-4 px-4 lg:px-6">
+              {[0, 1, 2].map((column) => (
+                <div
+                  key={column}
+                  className="w-72 shrink-0 space-y-3 rounded-[8px] border border-border bg-card p-3"
+                >
+                  <Skeleton className="h-5 w-32" />
+                  {[0, 1, 2].map((card) => (
+                    <div key={card} className="rounded-[8px] border border-border bg-card p-3">
+                      <Skeleton className="h-4 w-3/4" />
+                      <Skeleton className="mt-2 h-3 w-1/2" />
+                      <Skeleton className="mt-3 h-6 w-20" />
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (board === null) {
     return (
       <div className="animate-in">

@@ -62,7 +62,7 @@ export default function AdminBoardsListaPage(): ReactNode {
     }
   }
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) return <SkeletonPage cards={{ count: 6, className: "min-h-[199px] sm:grid-cols-2 xl:grid-cols-3", lines: 3 }} />;
 
   return (
     <div className="animate-in">

@@ -169,7 +169,7 @@ export default function AdminFinanceiroDetalhePage(): ReactNode {
       .finally(() => setIsLoading(false));
   }, [projetoId]);
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) return <SkeletonPage stats={3} statsWithSublabel={false} statsClassName="grid-cols-1 sm:grid-cols-3" sections={3} />;
   if (conta === null) {
     return (
       <div className="page-content py-10">

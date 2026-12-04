@@ -562,7 +562,7 @@ export default function AdminApiDocsPage({ embedded = false }: { readonly embedd
       </div>
     );
   }
-  if (spec === null) return <SkeletonPage />;
+  if (spec === null) return <SkeletonPage showHeader={!embedded} cards={{ count: 2, className: "lg:grid-cols-[290px_minmax(0,1fr)]", lines: 8 }} />;
 
   return (
     <div className={embedded ? "" : "animate-in"}>

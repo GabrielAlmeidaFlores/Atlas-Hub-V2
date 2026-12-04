@@ -10,7 +10,6 @@ import { Select } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { SkeletonPage } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
-import { Tooltip } from "@/components/ui/tooltip";
 import { HelpHint } from "@/components/ui/help-hint";
 import { cn, formatDateTime } from "@/lib/utils";
 import type {
@@ -290,7 +289,7 @@ export default function AdminAnalyticsPage(): ReactNode {
     }
   }
 
-  if (isLoading && dashboard === null) return <SkeletonPage />;
+  if (isLoading && dashboard === null) return <SkeletonPage stats={8} statsWithSublabel={false} statsClassName="grid-cols-2 sm:grid-cols-3 lg:grid-cols-4" cards={{ count: 3, className: "lg:grid-cols-3", lines: 7 }} />;
 
   if (dashboard === null) {
     return (

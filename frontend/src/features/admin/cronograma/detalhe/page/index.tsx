@@ -38,7 +38,7 @@ export default function AdminCronogramaDetalhePage(): ReactNode {
       .finally(() => setIsLoading(false));
   }, [projetoId]);
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) return <SkeletonPage headerAction={false} cards={{ count: 2, lines: 8 }} />;
   if (data === null) {
     return (
       <div className="animate-in">

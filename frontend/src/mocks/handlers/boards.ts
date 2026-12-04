@@ -21,7 +21,7 @@ import type {
   BoardIntegrationDelivery,
   BoardIntegrationInclude,
 } from "@/types";
-import type { BoardMetricsDashboard, BoardMetricsResponse, DashboardPanelResult, MetricDefinition, MetricFilterGroup, MetricGroupResult, MetricQuery, MetricSourceField } from "@/features/admin/boards/metrics/types";
+import type { BoardMetricsDashboard, BoardMetricsResponse, DashboardPanelResult, MetricDefinition, MetricFilterGroup, MetricQuery, MetricSourceField } from "@/features/admin/boards/metrics/types";
 
 const DEFAULT_COLUMNS = [
   { name: "Novo", color: "blue" },
@@ -510,7 +510,9 @@ interface MockIntegrationInput {
 }
 
 function publicIntegration(integration: MockIntegration): BoardIntegration {
-  const { secret: _secret, apiKey, ...rest } = integration;
+  const rest = { ...integration };
+  const apiKey = rest.apiKey;
+  delete rest.secret;
   return { ...rest, apiKeySet: apiKey !== undefined && apiKey.length > 0 };
 }
 

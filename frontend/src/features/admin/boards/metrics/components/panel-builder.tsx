@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BarChart3, Calculator, Filter, LayoutPanelTop, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { BarChart3, Calculator, Filter, LayoutPanelTop, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";

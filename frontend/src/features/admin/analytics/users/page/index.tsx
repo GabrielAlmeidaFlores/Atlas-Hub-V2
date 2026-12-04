@@ -31,7 +31,7 @@ export default function AdminAnalyticsUserPage(): ReactNode {
       .finally(() => setIsLoading(false));
   }, [userId, eventFilter]);
 
-  if (isLoading && data === null) return <SkeletonPage />;
+  if (isLoading && data === null) return <SkeletonPage cards={{ count: 3, className: "lg:grid-cols-3", lines: 6 }} />;
   if (data === null) {
     return <div className="p-8 text-center text-muted-foreground">Usuário sem dados de uso</div>;
   }

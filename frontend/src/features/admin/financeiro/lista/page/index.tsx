@@ -61,7 +61,7 @@ export default function AdminFinanceiroListaPage(): ReactNode {
       .finally(() => setIsLoading(false));
   }, []);
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) return <SkeletonPage stats={3} statsWithSublabel={false} statsClassName="grid-cols-1 gap-3 sm:grid-cols-3" table={{ columns: 6 }} />;
   if (data === null) {
     return (
       <div className="animate-in">

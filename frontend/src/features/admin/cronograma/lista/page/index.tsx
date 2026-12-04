@@ -40,7 +40,7 @@ export default function AdminCronogramaListaPage(): ReactNode {
       .finally(() => setIsLoading(false));
   }, []);
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) return <SkeletonPage headerAction={false} table={{ columns: 6 }} />;
   if (items === null) {
     return (
       <div className="animate-in">

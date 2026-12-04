@@ -160,7 +160,7 @@ export default function AdminUsuariosPage(): ReactNode {
     }
   }
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) return <SkeletonPage table={{ columns: 6 }} />;
 
   return (
     <div className="animate-in">

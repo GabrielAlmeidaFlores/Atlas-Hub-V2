@@ -83,7 +83,7 @@ export default function AdminCaptacaoOfertaPage(): ReactNode {
     };
   }, [data]);
 
-  if (isLoading) return <SkeletonPage />;
+  if (isLoading) return <SkeletonPage headerAction={false} stats={4} statsWithSublabel={false} statsClassName="grid-cols-1 sm:grid-cols-4" sections={2} />;
   if (data === null) {
     return (
       <div className="page-content py-10">

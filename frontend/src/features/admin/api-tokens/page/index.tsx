@@ -149,7 +149,7 @@ export default function AdminApiTokensPage({ embedded = false }: { readonly embe
     }
   }
 
-  if (isLoading) return embedded ? <div className="py-8"><SkeletonPage /></div> : <SkeletonPage />;
+  if (isLoading) return embedded ? <div className="py-8"><SkeletonPage showHeader={false} table={{ columns: 6 }} /></div> : <SkeletonPage table={{ columns: 6 }} />;
 
   const content = (
     <div className={embedded ? "space-y-5" : "page-content space-y-5"}>

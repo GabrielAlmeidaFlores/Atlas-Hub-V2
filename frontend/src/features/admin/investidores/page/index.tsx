@@ -122,7 +122,7 @@ export default function AdminInvestidoresPage(): ReactNode {
     }
   }
 
-  if (initialLoading) return <SkeletonPage />;
+  if (initialLoading) return <SkeletonPage stats={4} statsClassName="grid-cols-2 gap-3 sm:grid-cols-4" table={{ columns: 6 }} />;
 
   return (
     <div className="animate-in">

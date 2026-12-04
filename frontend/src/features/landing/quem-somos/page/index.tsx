@@ -1,5 +1,4 @@
 import { type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { AnimateIn } from "@/components/animate-in";
 import { MarketingShell } from "@/features/landing/components/marketing-shell";
 import { CvmBanner } from "@/features/landing/components/cvm-banner";

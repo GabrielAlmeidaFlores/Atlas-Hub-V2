@@ -171,7 +171,6 @@ export function ProjetosAtlas({
   const [items, setItems] = useState<ProjetoPublico[] | null>(null);
   const [total, setTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
-  const [failed, setFailed] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [singleRowViewport, setSingleRowViewport] = useState(false);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -218,7 +217,6 @@ export function ProjetosAtlas({
       })
       .catch(() => {
         if (!cancelled) {
-          setFailed(true);
           setItems([]);
           setTotal(0);
         }
