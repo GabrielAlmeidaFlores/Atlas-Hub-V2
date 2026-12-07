@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertCircle, Archive, ArrowRightLeft, Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
+import { AlertCircle, Archive, ArrowRightLeft, CheckCircle2, Clock3, Pencil, Pin, PinOff, Plus, Trash2, XCircle } from "lucide-react";
 import { boardsApi } from "@/services/boards";
 import { getApiErrorMessage, getApiErrorFields } from "@/services/api";
 import { useToastStore } from "@/stores/toast";
@@ -7,6 +7,7 @@ import type {
   BoardCard,
   BoardCardHistoryAction,
   BoardFieldValue,
+  BoardIntegrationDelivery,
   BoardTemplateField,
   BoardView,
 } from "@/types";
@@ -48,6 +49,28 @@ function historyLabel(action: BoardCardHistoryAction): string {
   if (action === "moved") return "Card movimentado";
   if (action === "removed") return "Card removido do quadro";
   return "Card arquivado";
+}
+
+function integrationEventLabel(event: BoardIntegrationDelivery["event"]): string {
+  if (event === "CARD_CREATED") return "Card criado";
+  if (event === "CARD_UPDATED") return "Card atualizado";
+  if (event === "CARD_MOVED_TO_COLUMN") return "Card movimentado";
+  if (event === "CARD_ARCHIVED") return "Card arquivado";
+  if (event === "CARD_REMOVED") return "Card removido";
+  return "Teste manual";
+}
+
+function integrationStatusLabel(status: BoardIntegrationDelivery["status"]): string {
+  if (status === "success") return "Sucesso";
+  if (status === "failed") return "Falha";
+  if (status === "dead_letter") return "DLQ";
+  return "Pendente";
+}
+
+function IntegrationStatusIcon({ status }: { readonly status: BoardIntegrationDelivery["status"] }): ReactNode {
+  if (status === "success") return <CheckCircle2 className="h-3.5 w-3.5 text-status-success" />;
+  if (status === "pending") return <Clock3 className="h-3.5 w-3.5 text-status-warning" />;
+  return <XCircle className="h-3.5 w-3.5 text-status-danger" />;
 }
 
 function HistoryIcon({ action }: { readonly action: BoardCardHistoryAction }): ReactNode {
@@ -195,6 +218,8 @@ export function CardModal({
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [initial, setInitial] = useState<CardFormSnapshot | null>(null);
+  const [integrationDeliveries, setIntegrationDeliveries] = useState<readonly BoardIntegrationDelivery[]>([]);
+  const [isIntegrationDeliveriesLoading, setIsIntegrationDeliveriesLoading] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -220,6 +245,32 @@ export function CardModal({
     setError(null);
     setFieldErrors({});
   }, [open, card, initialColumnId]);
+
+  const cardId = card?.cardId;
+
+  useEffect(() => {
+    if (!open || cardId === undefined) {
+      setIntegrationDeliveries([]);
+      setIsIntegrationDeliveriesLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setIntegrationDeliveries([]);
+    setIsIntegrationDeliveriesLoading(true);
+    boardsApi.listCardIntegrationDeliveries(board.board.boardId, cardId)
+      .then((page) => {
+        if (!cancelled) setIntegrationDeliveries(page.items);
+      })
+      .catch(() => {
+        if (!cancelled) setIntegrationDeliveries([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsIntegrationDeliveriesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, cardId, board.board.boardId]);
 
   const selectedTemplate = board.templates.find((template) => template.templateId === templateId);
   const historyEntries = card === undefined
@@ -514,6 +565,45 @@ export function CardModal({
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-foreground">{entry.description}</p>
                       <p className="mt-1 text-[10px] text-muted-foreground">{entry.userEmail ?? (entry.userId !== "" ? entry.userId : "Sistema")}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+
+          <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+            <header className="flex items-center justify-between gap-3 border-b border-border bg-muted/20 px-4 py-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Integrações</p>
+                <p className="text-sm font-medium text-foreground">Execuções do card</p>
+              </div>
+              <span className="shrink-0 rounded-full border border-border bg-card px-2 py-0.5 text-[10px] text-muted-foreground">
+                {integrationDeliveries.length} execu{integrationDeliveries.length !== 1 ? "ções" : "ção"}
+              </span>
+            </header>
+            {isIntegrationDeliveriesLoading ? (
+              <p className="px-4 py-5 text-xs text-muted-foreground">Carregando execuções de integração...</p>
+            ) : integrationDeliveries.length === 0 ? (
+              <p className="px-4 py-5 text-xs text-muted-foreground">Nenhuma execução de integração registrada para este card.</p>
+            ) : (
+              <ol className="p-4">
+                {integrationDeliveries.map((delivery) => (
+                  <li key={`${delivery.integrationId}-${delivery.deliveryId}`} className="flex gap-3 border-t border-border py-3 first:border-t-0 first:pt-0 last:pb-0">
+                    <span className="mt-0.5 shrink-0">
+                      <IntegrationStatusIcon status={delivery.status} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <p className="text-xs font-semibold text-foreground">{delivery.integrationName ?? delivery.integrationId}</p>
+                        <time className="text-[10px] text-muted-foreground">{formatDateTime(delivery.createdAt)}</time>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {integrationEventLabel(delivery.event)} · {integrationStatusLabel(delivery.status)}
+                        {delivery.httpStatus !== undefined ? ` · HTTP ${delivery.httpStatus}` : ""}
+                      </p>
+                      <p className="mt-1 text-[10px] text-muted-foreground">{delivery.attempts} tentativa{delivery.attempts !== 1 ? "s" : ""}</p>
+                      {delivery.error !== undefined && <p className="mt-1 text-xs text-status-danger">{delivery.error}</p>}
                     </div>
                   </li>
                 ))}

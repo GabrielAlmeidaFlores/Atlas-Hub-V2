@@ -9,6 +9,7 @@ vi.mock("@/services/boards", () => ({
   boardsApi: {
     get: vi.fn(),
     moveCard: vi.fn(),
+    listCardIntegrationDeliveries: vi.fn(),
   },
 }));
 
@@ -17,6 +18,7 @@ const mocked = vi.mocked(boardsApi);
 describe("AdminBoardsDetalhePage", () => {
   beforeEach(() => {
     mocked.get.mockResolvedValue(makeBoardView());
+    mocked.listCardIntegrationDeliveries.mockResolvedValue({ items: [] });
   });
 
   test("mostra colunas, cards e labels", async () => {

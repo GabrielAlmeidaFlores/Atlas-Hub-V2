@@ -271,4 +271,9 @@ export const boardsApi = {
     if (cursor !== undefined) query.set("cursor", cursor);
     return api.get<BoardIntegrationDeliveryResponse>(boardPath(boardId, `/integrations/${integrationId}/deliveries?${query.toString()}`));
   },
+  listCardIntegrationDeliveries: async (boardId: string, cardId: string, cursor?: string): Promise<BoardIntegrationDeliveryResponse> => {
+    const query = new URLSearchParams({ limit: "20" });
+    if (cursor !== undefined) query.set("cursor", cursor);
+    return api.get<BoardIntegrationDeliveryResponse>(boardPath(boardId, `/cards/${encodeURIComponent(cardId)}/integration-deliveries?${query.toString()}`));
+  },
 };

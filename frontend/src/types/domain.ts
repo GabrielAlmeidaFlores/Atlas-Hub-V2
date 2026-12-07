@@ -683,6 +683,7 @@ export interface BoardIntegration {
 
 export interface BoardIntegrationDelivery {
   readonly integrationId: string;
+  readonly integrationName?: string;
   readonly deliveryId: string;
   readonly boardId: string;
   readonly cardId: string;

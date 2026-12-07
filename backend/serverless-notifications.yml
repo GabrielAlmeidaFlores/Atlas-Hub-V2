@@ -131,11 +131,24 @@ resources:
             AttributeType: S
           - AttributeName: deliveryId
             AttributeType: S
+          - AttributeName: cardId
+            AttributeType: S
+          - AttributeName: createdAt
+            AttributeType: S
         KeySchema:
           - AttributeName: integrationId
             KeyType: HASH
           - AttributeName: deliveryId
             KeyType: RANGE
+        GlobalSecondaryIndexes:
+          - IndexName: cardId-createdAt-index
+            KeySchema:
+              - AttributeName: cardId
+                KeyType: HASH
+              - AttributeName: createdAt
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
         TimeToLiveSpecification:
           AttributeName: expiresAt
           Enabled: true

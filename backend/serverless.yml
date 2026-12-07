@@ -1970,6 +1970,7 @@ resources:
                     - !GetAtt AtlasBoardItemsTable.Arn
                     - !GetAtt AtlasAdminsTable.Arn
                     - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoardIntegrationDeliveries-${self:provider.stage}'
+                    - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoardIntegrationDeliveries-${self:provider.stage}/index/*'
                 - Effect: Allow
                   Action: [s3:PutObject, s3:GetObject]
                   Resource: !Sub 'arn:aws:s3:::atlas-hub-documents-${self:provider.stage}/boards/*'

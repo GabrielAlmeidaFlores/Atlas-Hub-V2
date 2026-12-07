@@ -34,7 +34,7 @@ import {
   requireAdminMaster,
 } from '../shared/http/auth.js';
 import { listAdmins } from '../shared/db/index.js';
-import { beginDelivery, finishDelivery, listDeliveries, newDeliveryId } from '../shared/board/integration-delivery.js';
+import { beginDelivery, finishDelivery, listCardDeliveries, listDeliveries, newDeliveryId } from '../shared/board/integration-delivery.js';
 import { buildIntegrationPayload, postIntegrationWebhook } from '../shared/board/integration-payload.js';
 import type { BoardIntegration, IntegrationWebhookEvent } from '../shared/board/integration-types.js';
 import type { Admin } from '../shared/core/types/index.js';
@@ -127,6 +127,7 @@ function routeKey(event: APIGatewayProxyEvent): string {
     if (rest[1] === 'move-batch') return `${method} ${base}/cards/move-batch`;
     if (rest[2] === 'move') return `${method} ${base}/cards/{cardId}/move`;
     if (rest[2] === 'permanent') return `${method} ${base}/cards/{cardId}/permanent`;
+    if (rest[2] === 'integration-deliveries') return `${method} ${base}/cards/{cardId}/integration-deliveries`;
     return `${method} ${base}/cards/{cardId}`;
   }
   if (rest[0] === 'integrations') {
@@ -432,6 +433,25 @@ export function createAdminBoardsHandler(
           const body = validate(cardMoveBatchSchema, parseBody(event));
           await service.moveCards(param(event, 'boardId'), body, userId, email);
           return ok(event, { ok: true });
+        }
+        case 'GET /admin/boards/{boardId}/cards/{cardId}/integration-deliveries': {
+          const boardId = param(event, 'boardId');
+          const cardId = param(event, 'cardId');
+          const page = await listCardDeliveries(
+            boardId,
+            cardId,
+            Number(event.queryStringParameters?.['limit'] ?? '20') || 20,
+            event.queryStringParameters?.['cursor'],
+          );
+          const integrations = await service.listIntegrationsInternal(boardId);
+          const names = new Map(integrations.map((integration) => [integration.integrationId, integration.name]));
+          return ok(event, {
+            items: page.items.map((delivery) => ({
+              ...delivery,
+              integrationName: names.get(delivery.integrationId) ?? 'Integração',
+            })),
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          });
         }
         case 'PUT /admin/boards/{boardId}/cards/{cardId}': {
           const body = validate(cardUpdateSchema, parseBody(event));

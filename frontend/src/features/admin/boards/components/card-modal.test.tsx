@@ -10,6 +10,7 @@ vi.mock("@/services/boards", () => ({
     updateCard: vi.fn(),
     archiveCard: vi.fn(),
     createLabel: vi.fn(),
+    listCardIntegrationDeliveries: vi.fn(),
   },
 }));
 
@@ -20,6 +21,7 @@ describe("CardModal", () => {
     mocked.createCard.mockResolvedValue(makeBoardView().cards[0]!);
     mocked.updateCard.mockResolvedValue(makeBoardView().cards[0]!);
     mocked.createLabel.mockResolvedValue({ boardId: "board-1", labelId: "label-2", name: "Nova", color: "blue", createdAt: "2026-10-27T10:00:00.000Z", updatedAt: "2026-10-27T10:00:00.000Z" });
+    mocked.listCardIntegrationDeliveries.mockResolvedValue({ items: [] });
   });
 
   test("cria card com template e label", async () => {
@@ -67,6 +69,38 @@ describe("CardModal", () => {
       title: "Marivaldo editado",
     })));
     expect(onSaved).toHaveBeenCalled();
+  });
+
+  test("lista execuções de integração do card", async () => {
+    mocked.listCardIntegrationDeliveries.mockResolvedValue({
+      items: [
+        {
+          integrationId: "integration-1",
+          integrationName: "Webhook CRM",
+          deliveryId: "delivery-1",
+          boardId: "board-1",
+          cardId: "card-1",
+          event: "CARD_CREATED",
+          status: "success",
+          httpStatus: 200,
+          attempts: 1,
+          createdAt: "2026-10-27T10:00:00.000Z",
+          updatedAt: "2026-10-27T10:00:00.000Z",
+          expiresAt: 1790000000,
+        },
+      ],
+    });
+    render(
+      <CardModal
+        open
+        board={makeBoardView()}
+        card={makeBoardView().cards[0]!}
+        onClose={() => {}}
+        onSaved={async () => {}}
+      />,
+    );
+    expect(await screen.findByText("Webhook CRM")).toBeInTheDocument();
+    expect(screen.getByText(/Card criado · Sucesso/)).toBeInTheDocument();
   });
 
   test("mostra erro abaixo do salvar e destaca o título", async () => {
