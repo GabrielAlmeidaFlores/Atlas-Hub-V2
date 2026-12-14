@@ -645,6 +645,14 @@ Modelo de negócio (Atlas): **10% do valor captado**, cobrado progressivamente. 
 
 ---
 
+## Automação de boards
+
+No board, em **Configurar quadro → Automação**, owner/admin configura endpoints HTTP com token próprio (`autm_`) para aplicações externas executarem ações em cards: criar, atualizar, mover, arquivar e upsert por `cardId`.
+
+- Contrato da API: [`docs/board-automations-api.md`](docs/board-automations-api.md)
+- Runbook operacional: [`docs/runbooks/board-automations.md`](docs/runbooks/board-automations.md)
+- Plano e decisões: [`docs/implementation-plan/2026-12-14-automacao-endpoints-dinamicos-boards.md`](docs/implementation-plan/2026-12-14-automacao-endpoints-dinamicos-boards.md)
+
 ## Documentação adicional
 
 | Arquivo | Conteúdo |

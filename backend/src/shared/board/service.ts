@@ -81,6 +81,19 @@ export interface BoardActor {
   readonly email: string;
 }
 
+export interface BoardAutomationActor {
+  readonly automationId: string;
+  readonly automationName: string;
+}
+
+export interface BoardCardActionPreview {
+  readonly valid: true;
+  readonly action: 'create' | 'update' | 'move' | 'archive';
+  readonly cardId?: string;
+  readonly columnId?: string;
+  readonly changes: readonly string[];
+}
+
 type BoardRequirement = 'view' | 'write' | 'manage' | 'owner';
 
 const log = createLogger('boardService');
@@ -162,6 +175,7 @@ function historyEntry(
   userId: string,
   userEmail: string,
   createdAt: string,
+  automation?: BoardAutomationActor,
 ): BoardCardHistoryEntry {
   return {
     historyId: uuidv4(),
@@ -169,6 +183,11 @@ function historyEntry(
     description,
     userId,
     ...(userEmail.trim().length > 0 ? { userEmail: normalizeEmail(userEmail) } : {}),
+    ...(automation !== undefined ? {
+      actorType: 'automation' as const,
+      automationId: automation.automationId,
+      automationName: automation.automationName,
+    } : {}),
     createdAt,
   };
 }
@@ -548,7 +567,14 @@ export class BoardService {
     await this.touchBoard(boardId, timestamp);
   }
 
-  async createCard(boardId: string, input: CardCreateInput, userId: string, userEmail = ''): Promise<BoardCard> {
+  private async resolveCardCreate(boardId: string, input: CardCreateInput): Promise<{
+    readonly board: Board;
+    readonly items: readonly BoardItemRecord[];
+    readonly template: BoardTemplateRecord | undefined;
+    readonly labels: readonly BoardLabelRecord[];
+    readonly fieldValues: Readonly<Record<string, BoardFieldValue>>;
+    readonly assigneeEmails: readonly string[];
+  }> {
     const board = await this.requireBoard(boardId);
     const items = await this.repository.listItems(boardId);
     const column = items.filter(isColumn).find((item) => item.columnId === input.columnId && item.archivedAt === undefined);
@@ -562,12 +588,30 @@ export class BoardService {
     const labels = this.validateLabels(items, input.labelIds ?? []);
     const fieldValues = this.validateFieldValues(template, input.fieldValues ?? {});
     const assigneeEmails = this.validateAssignees(board, input.assigneeEmails ?? []);
+    return { board, items, template, labels, fieldValues, assigneeEmails };
+  }
+
+  async previewCardCreate(boardId: string, input: CardCreateInput): Promise<BoardCardActionPreview> {
+    await this.resolveCardCreate(boardId, input);
+    return { valid: true, action: 'create', columnId: input.columnId, changes: ['Card será criado'] };
+  }
+
+  async createCard(
+    boardId: string,
+    input: CardCreateInput,
+    userId: string,
+    userEmail = '',
+    automation?: BoardAutomationActor,
+    cardIdOverride?: string,
+  ): Promise<BoardCard> {
+    const resolved = await this.resolveCardCreate(boardId, input);
+    const { items, template, labels, fieldValues, assigneeEmails } = resolved;
     const timestamp = now();
     const cardNumber = await this.repository.nextCardSequence(boardId);
     const cards = items.filter(isCard).filter((card) => card.columnId === input.columnId && card.archivedAt === undefined && card.removedAt === undefined);
     const card: BoardCardRecord = {
       boardId,
-      cardId: uuidv4(),
+      cardId: cardIdOverride ?? uuidv4(),
       cardNumber,
       columnId: input.columnId,
       position: cards.reduce((max, card) => Math.max(max, card.position), -1) + 1,
@@ -581,7 +625,7 @@ export class BoardService {
       updatedAt: timestamp,
       createdBy: userId,
       updatedBy: userId,
-      history: [historyEntry('created', 'Card criado', userId, userEmail, timestamp)],
+      history: [historyEntry('created', 'Card criado', userId, userEmail, timestamp, automation)],
       itemKey: '',
     };
     const record = { ...card, itemKey: cardKey(card.cardId) };
@@ -590,7 +634,15 @@ export class BoardService {
     return record;
   }
 
-  async updateCard(boardId: string, cardId: string, input: CardUpdateInput, userId: string, userEmail = ''): Promise<BoardCard> {
+  private async resolveCardUpdate(boardId: string, cardId: string, input: CardUpdateInput): Promise<{
+    readonly card: BoardCardRecord;
+    readonly nextTemplateId: string | undefined;
+    readonly template: BoardTemplateRecord | undefined;
+    readonly labels: readonly BoardLabelRecord[];
+    readonly fieldValues: Readonly<Record<string, BoardFieldValue>>;
+    readonly assigneeEmails: readonly string[] | undefined;
+    readonly changes: readonly string[];
+  }> {
     const board = await this.requireBoard(boardId);
     const items = await this.repository.listItems(boardId);
     const card = items.filter(isCard).find((item) => item.cardId === cardId);
@@ -639,10 +691,29 @@ export class BoardService {
     if (JSON.stringify(fieldValues) !== JSON.stringify(card.fieldValues)) {
       changes.push('Campos do template atualizados');
     }
+    return { card, nextTemplateId, template, labels, fieldValues, assigneeEmails, changes };
+  }
+
+  async previewCardUpdate(boardId: string, cardId: string, input: CardUpdateInput): Promise<BoardCardActionPreview> {
+    const resolved = await this.resolveCardUpdate(boardId, cardId, input);
+    return { valid: true, action: 'update', cardId, changes: resolved.changes };
+  }
+
+  async updateCard(
+    boardId: string,
+    cardId: string,
+    input: CardUpdateInput,
+    userId: string,
+    userEmail = '',
+    automation?: BoardAutomationActor,
+  ): Promise<BoardCard> {
+    const resolved = await this.resolveCardUpdate(boardId, cardId, input);
+    const { card, nextTemplateId, labels, fieldValues, assigneeEmails, changes } = resolved;
+    const nextLabelIds = labels.map((label) => label.labelId);
     const timestamp = now();
     const history = changes.length === 0
       ? card.history
-      : this.appendCardHistory(card, historyEntry('updated', changes.join('; '), userId, userEmail, timestamp));
+      : this.appendCardHistory(card, historyEntry('updated', changes.join('; '), userId, userEmail, timestamp, automation));
     const updated = await this.repository.updateItem(boardId, card.itemKey, {
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.description !== undefined ? { description: input.description ?? '' } : {}),
@@ -660,7 +731,14 @@ export class BoardService {
     return updated as BoardCardRecord;
   }
 
-  async moveCard(boardId: string, cardId: string, input: CardMoveInput, userId: string, userEmail = ''): Promise<BoardCard> {
+  private async resolveCardMove(boardId: string, cardId: string, input: CardMoveInput): Promise<{
+    readonly card: BoardCardRecord;
+    readonly column: BoardColumnRecord;
+    readonly previousColumn: BoardColumnRecord | undefined;
+    readonly target: readonly BoardCardRecord[];
+    readonly index: number;
+    readonly description: string;
+  }> {
     await this.requireBoard(boardId);
     const items = await this.repository.listItems(boardId);
     const card = items.filter(isCard).find((item) => item.cardId === cardId);
@@ -668,12 +746,44 @@ export class BoardService {
     const column = items.filter(isColumn).find((item) => item.columnId === input.columnId && item.archivedAt === undefined);
     if (column === undefined) throw fieldError('columnId', 'Coluna inválida');
     const previousColumn = items.filter(isColumn).find((item) => item.columnId === card.columnId);
-    const timestamp = now();
     const target = [...items.filter(isCard).filter((item) => item.columnId === input.columnId && item.cardId !== cardId && item.archivedAt === undefined && item.removedAt === undefined)]
       .sort(compareCardsByPin);
     const index = Math.max(0, Math.min(input.position, target.length));
-    target.splice(index, 0, card);
-    await Promise.all(target.map((item, position) => {
+    const changedColumn = card.columnId !== input.columnId;
+    const changedPosition = card.position !== index;
+    const description = changedColumn
+      ? `Card movido de “${previousColumn?.name ?? 'coluna anterior'}” para “${column.name}”`
+      : changedPosition
+        ? `Card reordenado na coluna “${column.name}”`
+        : '';
+    return { card, column, previousColumn, target, index, description };
+  }
+
+  async previewCardMove(boardId: string, cardId: string, input: CardMoveInput): Promise<BoardCardActionPreview> {
+    const resolved = await this.resolveCardMove(boardId, cardId, input);
+    return {
+      valid: true,
+      action: 'move',
+      cardId,
+      columnId: input.columnId,
+      changes: resolved.description.length > 0 ? [resolved.description] : ['Card permanece na mesma posição'],
+    };
+  }
+
+  async moveCard(
+    boardId: string,
+    cardId: string,
+    input: CardMoveInput,
+    userId: string,
+    userEmail = '',
+    automation?: BoardAutomationActor,
+  ): Promise<BoardCard> {
+    const resolved = await this.resolveCardMove(boardId, cardId, input);
+    const { card, target, index, description } = resolved;
+    const timestamp = now();
+    const ordered = [...target];
+    ordered.splice(index, 0, card);
+    await Promise.all(ordered.map((item, position) => {
       if (item.position === position) return Promise.resolve();
       return this.repository.updateItem(boardId, item.itemKey, {
         position,
@@ -682,16 +792,9 @@ export class BoardService {
       });
     }));
     await this.touchBoard(boardId, timestamp);
-    const changedColumn = card.columnId !== input.columnId;
-    const changedPosition = card.position !== index;
-    const description = changedColumn
-      ? `Card movido de “${previousColumn?.name ?? 'coluna anterior'}” para “${column.name}”`
-      : changedPosition
-        ? `Card reordenado na coluna “${column.name}”`
-        : '';
     const history = description.length === 0
       ? card.history
-      : this.appendCardHistory(card, historyEntry('moved', description, userId, userEmail, timestamp));
+      : this.appendCardHistory(card, historyEntry('moved', description, userId, userEmail, timestamp, automation));
     const updated = await this.repository.updateItem(boardId, card.itemKey, {
       columnId: input.columnId,
       position: index,
@@ -788,15 +891,31 @@ export class BoardService {
     return updated as BoardCardRecord;
   }
 
-  async archiveCard(boardId: string, cardId: string, userId: string, userEmail = ''): Promise<BoardCard> {
+  private async resolveCardArchive(boardId: string, cardId: string): Promise<BoardCardRecord> {
     await this.requireBoard(boardId);
     const items = await this.repository.listItems(boardId);
     const card = items.filter(isCard).find((item) => item.cardId === cardId);
     if (card === undefined || card.archivedAt !== undefined || card.removedAt !== undefined) throw new BoardNotFoundError('Card não encontrado');
+    return card;
+  }
+
+  async previewCardArchive(boardId: string, cardId: string): Promise<BoardCardActionPreview> {
+    await this.resolveCardArchive(boardId, cardId);
+    return { valid: true, action: 'archive', cardId, changes: ['Card será arquivado'] };
+  }
+
+  async archiveCard(
+    boardId: string,
+    cardId: string,
+    userId: string,
+    userEmail = '',
+    automation?: BoardAutomationActor,
+  ): Promise<BoardCard> {
+    const card = await this.resolveCardArchive(boardId, cardId);
     const timestamp = now();
     const updated = await this.repository.updateItem(boardId, card.itemKey, {
       archivedAt: timestamp,
-      history: this.appendCardHistory(card, historyEntry('archived', 'Card arquivado', userId, userEmail, timestamp)),
+      history: this.appendCardHistory(card, historyEntry('archived', 'Card arquivado', userId, userEmail, timestamp, automation)),
       updatedAt: timestamp,
       updatedBy: userId,
     });

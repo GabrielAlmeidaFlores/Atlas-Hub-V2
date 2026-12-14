@@ -24,6 +24,7 @@ import { COLUMN_COLOR_CLASSES, COLUMN_COLOR_LABELS, LABEL_COLOR_CLASSES, LABEL_C
 import { boardParticipants } from "../participants";
 import { BoardNotificationRecipients } from "./board-notification-recipients";
 import { BoardIntegrations } from "./board-integrations";
+import { BoardAutomationPanel } from "./automation-panel";
 
 interface BoardSettingsProps {
   readonly open: boolean;
@@ -46,7 +47,7 @@ interface TemplateDraft {
   readonly fields: readonly FieldDraft[];
 }
 
-type Tab = "general" | "labels" | "columns" | "templates" | "notifications" | "integrations";
+type Tab = "general" | "labels" | "columns" | "templates" | "notifications" | "integrations" | "automations";
 
 const BODY_MAX_HEIGHT_CSS = "calc(90vh - 10.5rem)";
 const BODY_MAX_HEIGHT_REM = 10.5;
@@ -478,6 +479,7 @@ export function BoardSettings({ open, board, onClose, onSaved }: BoardSettingsPr
             ["templates", "Templates"],
             ["notifications", "Notificações"],
             ["integrations", "Integrações"],
+            ["automations", "Automação"],
           ] as const).map(([value, label]) => (
             <button
               key={value}
@@ -906,6 +908,7 @@ export function BoardSettings({ open, board, onClose, onSaved }: BoardSettingsPr
       )}
 
         {tab === "integrations" && <BoardIntegrations board={board} />}
+        {tab === "automations" && <BoardAutomationPanel board={board} />}
             </div>
           </div>
         </div>

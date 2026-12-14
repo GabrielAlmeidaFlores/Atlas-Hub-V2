@@ -1,6 +1,14 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { BoardService } from '../shared/board/service.js';
 import { DynamoBoardRepository } from '../shared/board/dynamo-repository.js';
+import { BoardAutomationService } from '../shared/board-automation/service.js';
+import { DynamoBoardAutomationRepository } from '../shared/board-automation/dynamo-repository.js';
+import { AutomationError } from '../shared/board-automation/errors.js';
+import {
+  boardAutomationCreateSchema,
+  boardAutomationTestSchema,
+  boardAutomationUpdateSchema,
+} from '../shared/board-automation/validation.js';
 import { presignBoardFileDownload, presignBoardFileUpload } from '../shared/board/files.js';
 import { funnelCsv, leadsCsv } from '../shared/board/csv.js';
 import { BoardConflictError, BoardForbiddenError, BoardNotFoundError } from '../shared/board/errors.js';
@@ -78,6 +86,7 @@ function pathParam(event: APIGatewayProxyEvent, key: string): string | undefined
   if (key === 'templateId' && rest[0] === 'templates' && rest[1] !== undefined) return decodeParam(rest[1]);
   if (key === 'cardId' && rest[0] === 'cards' && rest[1] !== undefined) return decodeParam(rest[1]);
   if (key === 'integrationId' && rest[0] === 'integrations' && rest[1] !== undefined) return decodeParam(rest[1]);
+  if (key === 'automationId' && rest[0] === 'automations' && rest[1] !== undefined) return decodeParam(rest[1]);
   if (key === 'email' && rest[0] === 'members' && rest[1] !== undefined && rest[1] !== 'candidates') {
     return decodeParam(rest[1]);
   }
@@ -130,6 +139,13 @@ function routeKey(event: APIGatewayProxyEvent): string {
     if (rest[2] === 'integration-deliveries') return `${method} ${base}/cards/{cardId}/integration-deliveries`;
     return `${method} ${base}/cards/{cardId}`;
   }
+  if (rest[0] === 'automations') {
+    if (rest[1] === undefined) return `${method} ${base}/automations`;
+    if (rest[2] === 'rotate-token') return `${method} ${base}/automations/{automationId}/rotate-token`;
+    if (rest[2] === 'test') return `${method} ${base}/automations/{automationId}/test`;
+    if (rest[2] === 'executions') return `${method} ${base}/automations/{automationId}/executions`;
+    return `${method} ${base}/automations/{automationId}`;
+  }
   if (rest[0] === 'integrations') {
     if (rest[1] === undefined) return `${method} ${base}/integrations`;
     if (rest[2] === 'deliveries') return `${method} ${base}/integrations/{integrationId}/deliveries`;
@@ -146,6 +162,7 @@ function routeKey(event: APIGatewayProxyEvent): string {
 function boardRequirement(event: APIGatewayProxyEvent): 'view' | 'write' | 'manage' | 'owner' {
   const resource = event.path;
   if (resource.includes('/members') || resource.includes('/integrations')) return 'manage';
+  if (resource.includes('/automations')) return event.httpMethod === 'GET' ? 'view' : 'manage';
   if (resource.endsWith('/permanent')) return 'manage';
   if (event.httpMethod === 'GET') return 'view';
   if (resource.includes('/cards') || resource.endsWith('/files/presign')) return 'write';
@@ -164,6 +181,7 @@ function publicIntegration(integration: BoardIntegration): Record<string, unknow
 export function createAdminBoardsHandler(
   service: BoardService,
   userDirectory: UserDirectory = listAdmins,
+  automations?: BoardAutomationService,
 ) {
   return async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
     const log = createLogger('adminBoards');
@@ -172,6 +190,10 @@ export function createAdminBoardsHandler(
       const email = getUserEmail(event).trim().toLowerCase();
       requireAdminOrMarketing(event);
       const actor = { userId, email };
+      const automationService = (): BoardAutomationService => {
+        if (automations === undefined) throw new Error('BoardAutomationService não configurado');
+        return automations;
+      };
       if (getUserPerfil(event) === 'MARKETING' && event.httpMethod === 'POST' && event.path === '/admin/boards/files/download-url') {
         return forbidden(event);
       }
@@ -343,6 +365,48 @@ export function createAdminBoardsHandler(
           await service.deleteTemplate(param(event, 'boardId'), param(event, 'templateId'));
           return ok(event, { ok: true });
         }
+        case 'GET /admin/boards/{boardId}/automations': {
+          const items = await automationService().listByBoard(param(event, 'boardId'));
+          return ok(event, { items });
+        }
+        case 'POST /admin/boards/{boardId}/automations': {
+          const body = validate(boardAutomationCreateSchema, parseBody(event));
+          const result = await automationService().create(param(event, 'boardId'), body, actor);
+          return created(event, { automation: result.automation, token: result.token });
+        }
+        case 'GET /admin/boards/{boardId}/automations/{automationId}': {
+          const automation = await automationService().getByBoard(param(event, 'boardId'), param(event, 'automationId'));
+          return ok(event, { automation });
+        }
+        case 'PUT /admin/boards/{boardId}/automations/{automationId}': {
+          const body = validate(boardAutomationUpdateSchema, parseBody(event));
+          const automation = await automationService().update(param(event, 'boardId'), param(event, 'automationId'), body, actor);
+          return ok(event, { automation });
+        }
+        case 'DELETE /admin/boards/{boardId}/automations/{automationId}': {
+          await automationService().remove(param(event, 'boardId'), param(event, 'automationId'));
+          return ok(event, { ok: true });
+        }
+        case 'POST /admin/boards/{boardId}/automations/{automationId}/rotate-token': {
+          const result = await automationService().rotateToken(param(event, 'boardId'), param(event, 'automationId'), actor);
+          return ok(event, { automation: result.automation, token: result.token });
+        }
+        case 'POST /admin/boards/{boardId}/automations/{automationId}/test': {
+          const body = validate(boardAutomationTestSchema, parseBody(event));
+          const result = await automationService().testDryRun(param(event, 'boardId'), param(event, 'automationId'), body.payload);
+          return ok(event, result);
+        }
+        case 'GET /admin/boards/{boardId}/automations/{automationId}/executions': {
+          const rawLimit = Number(event.queryStringParameters?.['limit'] ?? '20');
+          const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.trunc(rawLimit), 50) : 20;
+          const page = await automationService().listExecutions(
+            param(event, 'boardId'),
+            param(event, 'automationId'),
+            limit,
+            event.queryStringParameters?.['cursor'],
+          );
+          return ok(event, page);
+        }
         case 'GET /admin/boards/{boardId}/integrations': {
           const integrations = await service.listIntegrations(param(event, 'boardId'), actor);
           return ok(event, { integrations: integrations.map(publicIntegration) });
@@ -498,6 +562,13 @@ export function createAdminBoardsHandler(
       if (err instanceof BoardNotFoundError) return notFound(event, err.message);
       if (err instanceof BoardForbiddenError) return forbidden(event);
       if (err instanceof BoardConflictError) return conflict(event, err.message);
+      if (err instanceof AutomationError) {
+        if (err.statusCode === 400) return badRequest(event, err.message, 'VALIDATION_ERROR', err.fields);
+        if (err.statusCode === 403) return forbidden(event);
+        if (err.statusCode === 404) return notFound(event, err.message);
+        if (err.statusCode === 409) return conflict(event, err.message);
+        return serverError(event, err);
+      }
       if (err instanceof SyntaxError) return badRequest(event, 'JSON inválido');
       log.error('Unexpected error', err);
       return serverError(event, err);
@@ -505,4 +576,11 @@ export function createAdminBoardsHandler(
   };
 }
 
-export const handler = createAdminBoardsHandler(new BoardService(new DynamoBoardRepository()));
+export const handler = (() => {
+  const boardService = new BoardService(new DynamoBoardRepository());
+  return createAdminBoardsHandler(
+    boardService,
+    listAdmins,
+    new BoardAutomationService(new DynamoBoardAutomationRepository(), boardService),
+  );
+})();

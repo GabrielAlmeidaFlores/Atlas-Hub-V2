@@ -12,6 +12,28 @@ Este arquivo contém apenas o resumo e os metadados de cada entrega. Decisões t
 - Commits ainda não publicados devem ser indicados como `pendente`.
 - A descrição deve caber em poucos parágrafos e explicar apenas o resultado entregue ou planejado.
 
+## [Não lançado] — Automação com endpoints dinâmicos em boards
+
+- **Status:** implementado no working tree; pendente de revisão, commit e deploy.
+- **Data do plano:** 2026-12-14.
+- **Branch:** `develop` (prevista).
+- **Commits:** pendente.
+- **Autor:** Gabriel Almeida Flores.
+- **Plano completo:** [docs/implementation-plan/2026-12-14-automacao-endpoints-dinamicos-boards.md](docs/implementation-plan/2026-12-14-automacao-endpoints-dinamicos-boards.md)
+
+### Resumo
+
+Adicionar a aba **Automação** em **Configurar quadro** para configurar endpoints HTTP exclusivos que executam ações em cards: criar, atualizar, mover, arquivar e fazer upsert por `cardId`. Owner/admin configura; membros visualizam.
+
+Cada automação terá token próprio `autm_`, mapeamento validado de payload, idempotência obrigatória, rate limit, teste dry-run e log de execuções por 30 dias. As ações usam o `BoardService` existente, registram a automação no histórico do card e disparam normalmente notificações e integrações de saída.
+
+### Fora do escopo
+
+- Exclusão permanente de cards.
+- Automações por evento, cron ou SLA.
+- Busca de card por campos do template.
+- Múltiplas ações por endpoint.
+
 ## [Não lançado] — Integrações dinâmicas por webhook em boards
 
 - **Status:** implementado no working tree; pendente de commit, validação integrada e deploy.

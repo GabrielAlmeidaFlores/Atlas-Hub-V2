@@ -145,6 +145,9 @@ export interface BoardCardHistoryEntry {
   readonly description: string;
   readonly userId: string;
   readonly userEmail?: string;
+  readonly actorType?: 'user' | 'automation';
+  readonly automationId?: string;
+  readonly automationName?: string;
   readonly createdAt: string;
 }
 

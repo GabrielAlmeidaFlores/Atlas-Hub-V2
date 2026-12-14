@@ -70,12 +70,21 @@ function imageStrings(image: Record<string, unknown> | undefined, key: string): 
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
 }
 
-function actorFromImage(image: Record<string, unknown>): string | undefined {
+export function actorFromImage(image: Record<string, unknown>): string | undefined {
   const history = image['history'];
   if (!Array.isArray(history) || history.length === 0) return undefined;
   const last = history[history.length - 1];
   if (last === null || typeof last !== 'object') return undefined;
   const entry = last as Record<string, unknown>;
+  if (entry['actorType'] === 'automation') {
+    const automationName = typeof entry['automationName'] === 'string' && entry['automationName'].trim().length > 0
+      ? entry['automationName'].trim()
+      : undefined;
+    const automationId = typeof entry['automationId'] === 'string' ? entry['automationId'] : undefined;
+    if (automationName !== undefined) return `Automação "${automationName}"`;
+    if (automationId !== undefined) return `Automação ${automationId}`;
+    return 'Automação';
+  }
   const email = typeof entry['userEmail'] === 'string' ? entry['userEmail'] : undefined;
   const userId = typeof entry['userId'] === 'string' ? entry['userId'] : undefined;
   if (email === 'site@atlascomp.com.br') return 'Cadastro pelo site';

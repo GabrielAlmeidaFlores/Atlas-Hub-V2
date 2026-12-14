@@ -42,6 +42,9 @@ export const BOARD_INTEGRATION_DELIVERIES_TABLE = process.env['BOARD_INTEGRATION
 export const BOARD_NOTIFICATION_QUEUE_URL = process.env['BOARD_NOTIFICATION_QUEUE_URL'] ?? '';
 export const BOARD_INTEGRATION_QUEUE_URL = process.env['BOARD_INTEGRATION_QUEUE_URL'] ?? '';
 export const API_TOKENS_TABLE = process.env['API_TOKENS_TABLE'] ?? 'AtlasApiTokens-dev';
+export const BOARD_AUTOMATIONS_TABLE = process.env['BOARD_AUTOMATIONS_TABLE'] ?? 'AtlasBoardAutomations-dev';
+export const BOARD_AUTOMATION_EXECUTIONS_TABLE = process.env['BOARD_AUTOMATION_EXECUTIONS_TABLE'] ?? 'AtlasBoardAutomationExecutions-dev';
+export const BOARD_AUTOMATION_EXECUTION_ENABLED = process.env['BOARD_AUTOMATION_EXECUTION_ENABLED'] !== 'false';
 
 export const DIVIFY_WEBHOOK_SECRET = process.env['DIVIFY_WEBHOOK_SECRET'] ?? '';
 export const DIVIFY_TENANT_ID = process.env['DIVIFY_TENANT_ID'] ?? '';

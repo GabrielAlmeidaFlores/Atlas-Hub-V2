@@ -93,6 +93,9 @@ provider:
     BOARDS_TABLE: AtlasBoards-${self:provider.stage}
     BOARD_ITEMS_TABLE: AtlasBoardItems-${self:provider.stage}
     BOARD_INTEGRATION_DELIVERIES_TABLE: AtlasBoardIntegrationDeliveries-${self:provider.stage}
+    BOARD_AUTOMATIONS_TABLE: AtlasBoardAutomations-${self:provider.stage}
+    BOARD_AUTOMATION_EXECUTIONS_TABLE: AtlasBoardAutomationExecutions-${self:provider.stage}
+    BOARD_AUTOMATION_EXECUTION_ENABLED: ${env:BOARD_AUTOMATION_EXECUTION_ENABLED, 'true'}
     LEADS_BOARD_ID: ${self:custom.leadsBoardId.${self:provider.stage}}
     API_TOKENS_TABLE: AtlasApiTokens-${self:provider.stage}
     PASSWORD_RESET_SECRET: ${env:PASSWORD_RESET_SECRET, ''}
@@ -850,6 +853,20 @@ functions:
           path: admin/boards/{proxy+}
           method: any
           cors: true
+          authorizer:
+            type: CUSTOM
+            authorizerId: !Ref ApiGatewayAuthorizer
+
+  automationExecute:
+    handler: src/functions/automation-execute.handler
+    role: !GetAtt AutomationExecuteLambdaRole.Arn
+    timeout: 20
+    description: "Execute board automations via scoped automation token"
+    events:
+      - http:
+          path: automations/{automationId}
+          method: post
+          cors: false
           authorizer:
             type: CUSTOM
             authorizerId: !Ref ApiGatewayAuthorizer
@@ -1691,6 +1708,7 @@ resources:
                   Resource:
                     - !GetAtt AtlasApiTokensTable.Arn
                     - !GetAtt AtlasAdminsTable.Arn
+                    - !GetAtt AtlasBoardAutomationsTable.Arn
                     - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasAdmins-${self:provider.stage}/index/*'
 
     AdminApiTokensLambdaRole:
@@ -1925,6 +1943,50 @@ resources:
         StreamSpecification:
           StreamViewType: NEW_AND_OLD_IMAGES
 
+    AtlasBoardAutomationsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: AtlasBoardAutomations-${self:provider.stage}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: automationId
+            AttributeType: S
+          - AttributeName: boardId
+            AttributeType: S
+          - AttributeName: createdAt
+            AttributeType: S
+        KeySchema:
+          - AttributeName: automationId
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: boardId-createdAt-index
+            KeySchema:
+              - AttributeName: boardId
+                KeyType: HASH
+              - AttributeName: createdAt
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+
+    AtlasBoardAutomationExecutionsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: AtlasBoardAutomationExecutions-${self:provider.stage}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: automationId
+            AttributeType: S
+          - AttributeName: sk
+            AttributeType: S
+        KeySchema:
+          - AttributeName: automationId
+            KeyType: HASH
+          - AttributeName: sk
+            KeyType: RANGE
+        TimeToLiveSpecification:
+          Enabled: true
+          AttributeName: expiresAt
+
     PublicoLeadsLambdaRole:
       Type: AWS::IAM::Role
       Properties:
@@ -1971,9 +2033,40 @@ resources:
                     - !GetAtt AtlasAdminsTable.Arn
                     - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoardIntegrationDeliveries-${self:provider.stage}'
                     - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoardIntegrationDeliveries-${self:provider.stage}/index/*'
+                    - !GetAtt AtlasBoardAutomationsTable.Arn
+                    - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoardAutomations-${self:provider.stage}/index/*'
+                    - !GetAtt AtlasBoardAutomationExecutionsTable.Arn
                 - Effect: Allow
                   Action: [s3:PutObject, s3:GetObject]
                   Resource: !Sub 'arn:aws:s3:::atlas-hub-documents-${self:provider.stage}/boards/*'
+
+    AutomationExecuteLambdaRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: atlas-automationExecute-${self:provider.stage}
+        AssumeRolePolicyDocument:
+          Statement:
+            - Effect: Allow
+              Principal: { Service: lambda.amazonaws.com }
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: Policy
+            PolicyDocument:
+              Statement:
+                - Effect: Allow
+                  Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                  Resource: arn:aws:logs:*:*:*
+                - Effect: Allow
+                  Action: [dynamodb:GetItem]
+                  Resource: !GetAtt AtlasBoardAutomationsTable.Arn
+                - Effect: Allow
+                  Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+                  Resource: !GetAtt AtlasBoardAutomationExecutionsTable.Arn
+                - Effect: Allow
+                  Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query, dynamodb:Scan]
+                  Resource:
+                    - !GetAtt AtlasBoardsTable.Arn
+                    - !GetAtt AtlasBoardItemsTable.Arn
 
     PasswordResetLambdaRole:
       Type: AWS::IAM::Role
@@ -2691,6 +2784,55 @@ resources:
               AllowedMethods: [GET, PUT, POST]
               AllowedOrigins: ['*']
               MaxAge: 3000
+
+    BoardAutomationAlarmTopic:
+      Type: AWS::SNS::Topic
+      Properties:
+        TopicName: atlas-hub-board-automations-alerts-${self:provider.stage}
+        DisplayName: Atlas Hub - Alertas de Automação de Boards
+
+    BoardAutomationAlarmSubscription:
+      Type: AWS::SNS::Subscription
+      Properties:
+        TopicArn: !Ref BoardAutomationAlarmTopic
+        Protocol: email
+        Endpoint: ${env:BOARD_AUTOMATION_ALARM_EMAIL, 'gabrielalmeidaflores@hotmail.com'}
+
+    AutomationExecuteErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmDescription: Erros na execução de automações de boards
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: !Ref AutomationExecuteLambdaFunction
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 1
+        ComparisonOperator: GreaterThanOrEqualToThreshold
+        TreatMissingData: notBreaching
+        AlarmActions:
+          - !Ref BoardAutomationAlarmTopic
+
+    AutomationExecuteThrottlesAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmDescription: Throttles na execução de automações de boards
+        Namespace: AWS/Lambda
+        MetricName: Throttles
+        Dimensions:
+          - Name: FunctionName
+            Value: !Ref AutomationExecuteLambdaFunction
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 1
+        ComparisonOperator: GreaterThanOrEqualToThreshold
+        TreatMissingData: notBreaching
+        AlarmActions:
+          - !Ref BoardAutomationAlarmTopic
 
   Outputs:
     UserPoolId:
