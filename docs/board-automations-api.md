@@ -91,7 +91,8 @@ HTTP `200 OK`.
 | HTTP | Código | Quando |
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | payload/mapeamento inválido, `Idempotency-Key` ausente, coluna inválida (`field: columnId`), campo de template inválido |
-| 401 | `UNAUTHORIZED` | token ausente, inválido ou fora do escopo da automação |
+| 401 | `UNAUTHORIZED` | handler chamado sem contexto de autenticação de automação |
+| 403 | API Gateway deny | token ausente, inválido, expirado ou fora do escopo da automação (custom authorizer nega antes do handler) |
 | 403 | `AUTOMATION_DISABLED` | automação desativada |
 | 403 | `BOARD_ARCHIVED` | board inexistente ou arquivado |
 | 404 | `AUTOMATION_NOT_FOUND` | automação inexistente |

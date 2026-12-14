@@ -27,19 +27,27 @@ test('buildAutomationPolicy allows matching token and denies mismatched hash', (
   assert.equal(denied.policyDocument.Statement[0]?.Effect, 'Deny');
 });
 
-test('authorizer denies atl_ token on automations path', async () => {
-  const event = {
+function authorizerEvent(authorization: string): APIGatewayRequestAuthorizerEvent {
+  return {
     type: 'REQUEST',
     methodArn: METHOD_ARN,
     resource: '/automations/{automationId}',
     path: '/automations/auto-1',
     httpMethod: 'POST',
-    headers: { Authorization: 'Bearer atl_some_token' },
+    headers: { Authorization: authorization },
     queryStringParameters: {},
     pathParameters: {},
     stageVariables: {},
     requestContext: {},
   } as unknown as APIGatewayRequestAuthorizerEvent;
-  const result = await handler(event);
+}
+
+test('authorizer denies atl_ token on automations path', async () => {
+  const result = await handler(authorizerEvent('Bearer atl_some_token'));
+  assert.equal(result.policyDocument.Statement[0]?.Effect, 'Deny');
+});
+
+test('authorizer denies Cognito token on automations path', async () => {
+  const result = await handler(authorizerEvent('Bearer fake.cognito.token'));
   assert.equal(result.policyDocument.Statement[0]?.Effect, 'Deny');
 });

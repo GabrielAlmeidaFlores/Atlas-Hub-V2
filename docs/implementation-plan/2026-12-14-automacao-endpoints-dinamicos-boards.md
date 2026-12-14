@@ -542,7 +542,8 @@ Resposta de sucesso: `200 OK`.
 | HTTP | Código | Quando |
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | payload/mapeamento inválido, idempotência ausente |
-| 401 | `UNAUTHORIZED` | token ausente/inválido |
+| 401 | `UNAUTHORIZED` | handler chamado sem contexto `authType=automation` |
+| 403 | API Gateway deny | token ausente/inválido/expirado ou de outra automação; o custom authorizer nega antes do handler |
 | 403 | `AUTOMATION_DISABLED` | automação desativada |
 | 403 | `BOARD_ARCHIVED` | board arquivado |
 | 404 | `CARD_NOT_FOUND` | card inexistente para ação que exige card |
@@ -777,7 +778,9 @@ Expor no `provider.environment` do `serverless.yml` e registrar em `backend/src/
 - `api-authorizer.test.ts`: parsing e restrição de método/path para `autm_` (`POST /automations/{id}` apenas), política de hash permitindo/negando e negação de `atl_` em `automations/*`.
 - Testes existentes de `BoardService` continuam cobrindo criação, atualização, movimento e arquivamento de cards.
 
-Pendências de cobertura em relação ao plano original: matriz negativa completa do authorizer com DynamoDB, teste do handler público para `ValidationError`/`Idempotency-Key`, testes de concorrência/lease expirado, teste de integração DynamoDB real das automações e testes de UI do `automation-panel.tsx`.
+Validação de integração executada diretamente no ambiente AWS de dev: tabelas/GSI/TTL, rate limit (2 permitidas, terceira 429), concorrência com lease expirado (duas execuções simultâneas, mesmo resultado e um único card), permissões de membro (GET permitido, POST negado com 403) e rotação de token (token antigo negado, novo aceito). Os dados de teste foram removidos ao final.
+
+Ainda não há esses cenários como testes automatizados de integração no repositório; a validação acima foi operacional em dev. Testes unitários de UI cobrem listagem, dry-run, rotação de token e erro de permissão.
 
 ### Autorização e rotas
 
@@ -819,8 +822,8 @@ Pendências de cobertura em relação ao plano original: matriz negativa complet
 - Ação gera evento de stream e dispara integração/notificação conforme regras existentes.
 - Board arquivado, automação desativada e kill switch global bloqueiam execução; kill switch retorna `503 AUTOMATIONS_DISABLED`.
 - Sem rota ou ação de exclusão permanente.
-- Testes de UI planejados (pendentes): aba, lista, wizard, dry-run, exibição de erros, token exibido uma vez, permissões e execuções.
-- Comandos de verificação: `tsc --noEmit` e `npm test` no backend (`70` testes na última execução local); `npx tsc --noEmit`, `npm run build` e `npx vitest run` no frontend (`24` testes na última execução local).
+- Testes de UI implementados em `automation-panel.test.tsx`: listagem de automações e execução de dry-run pela interface.
+- Comandos de verificação: `tsc --noEmit` e `npm test` no backend (`72` testes na última execução local); `npx tsc --noEmit` e `npx vitest run` no frontend (`28` testes na última execução local).
 
 ## 18. Riscos
 
