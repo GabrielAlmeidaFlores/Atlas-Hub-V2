@@ -9,6 +9,27 @@ export function Skeleton({ className }: SkeletonProps): ReactNode {
   return <div className={cn("skeleton shimmer-bg", className)} />;
 }
 
+export interface SkeletonListProps {
+  readonly count?: number;
+  readonly itemClassName?: string;
+  readonly className?: string;
+}
+
+export function SkeletonList({
+  count = 3,
+  itemClassName = "h-10 w-full",
+  className = "space-y-3",
+}: SkeletonListProps): ReactNode {
+  const items = Array.from({ length: count }, (_, index) => index);
+  return (
+    <div className={className}>
+      {items.map((item) => (
+        <Skeleton key={item} className={itemClassName} />
+      ))}
+    </div>
+  );
+}
+
 export interface SkeletonStatCardProps {
   readonly withIcon?: boolean | undefined;
   readonly withSublabel?: boolean | undefined;

@@ -33,7 +33,7 @@ export function NavButton({
       {...props}
     >
       {isLoading ? (
-        <Spinner size="sm" className="border-white/30 border-t-current" />
+        <Spinner size="sm" tone="inverse" className="border-t-current" />
       ) : (
         icon
       )}

@@ -270,6 +270,23 @@ export class BoardAutomationService {
     return this.repository.listExecutions(automationId, Math.min(Math.max(limit, 1), 50), cursor);
   }
 
+  async listCardExecutions(
+    boardId: string,
+    cardId: string,
+    limit = 50,
+  ): Promise<AutomationExecutionPage> {
+    const [page, automations] = await Promise.all([
+      this.repository.listExecutionsByCard(cardId, boardId, limit),
+      this.repository.listByBoard(boardId),
+    ]);
+    const names = new Map(automations.map((automation) => [automation.automationId, automation.name]));
+    const items = page.items.map((execution) => ({
+      ...execution,
+      automationName: names.get(execution.automationId) ?? execution.automationId,
+    }));
+    return { items };
+  }
+
   async testDryRun(
     boardId: string,
     automationId: string,
@@ -510,12 +527,16 @@ export class BoardAutomationService {
     if (!rateAllowed) throw new AutomationError(429, 'RATE_LIMITED', 'Limite de requisições excedido', { retryAfterSeconds: 60 });
 
     let mapped: Record<string, unknown>;
+    let executionCardId = operationCardId;
     try {
       const view = await this.boards.getBoard(automation.boardId);
       mapped = resolveMapping(automation.mapping, input.payload, nowIso);
+      const mappedCardId = mapped['cardId'];
+      if (typeof mappedCardId === 'string' && mappedCardId.length > 0) executionCardId = mappedCardId;
       const needsCreate = automation.actionType === 'card.create'
         || (automation.actionType === 'card.upsert' && (await this.resolveUpsert(automation.boardId, mapped, operationCardId)).existing === false);
       if (needsCreate && operationCardId === undefined) operationCardId = uuidv4();
+      if (operationCardId !== undefined) executionCardId = operationCardId;
       const recoveryCard = recovered && operationCardId !== undefined
         ? view.cards.find((card) => card.cardId === operationCardId)
         : undefined;
@@ -621,6 +642,7 @@ export class BoardAutomationService {
           status: 'failed',
           httpStatus: automationError.statusCode,
           operation: 'failed',
+          ...(executionCardId !== undefined ? { cardId: executionCardId } : {}),
           ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
           idempotencyKeyHash,
           errorCode: automationError.code,

@@ -88,6 +88,19 @@ export class MemoryBoardAutomationRepository implements BoardAutomationRepositor
     return { items, ...(next !== undefined ? { nextCursor: next } : {}) };
   }
 
+  async listExecutionsByCard(
+    cardId: string,
+    boardId: string,
+    limit: number,
+  ): Promise<AutomationExecutionPage> {
+    const items = [...this.executions.values()]
+      .flat()
+      .filter((execution) => execution.cardId === cardId && execution.boardId === boardId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, Math.min(Math.max(limit, 1), 50));
+    return { items };
+  }
+
   async incrementRateLimit(automationId: string, epochMinute: number, limit: number, _ttlSeconds: number): Promise<boolean> {
     const key = `${automationId}:${String(epochMinute)}`;
     const current = this.rate.get(key) ?? 0;

@@ -1,11 +1,25 @@
-import { useState, useEffect, type ReactNode, type FormEvent, type ChangeEvent } from "react";
+import {
+  useState,
+  useEffect,
+  type ReactNode,
+  type FormEvent,
+  type ChangeEvent,
+} from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useToastStore } from "@/stores/toast";
 import { Mail, Phone, Eye, EyeOff } from "lucide-react";
 import { AuthShell } from "@/features/auth/auth-shell";
-import { cn, formatCnpj, formatCpf, formatCelular, isValidCnpj, isValidCpf } from "@/lib/utils";
+import {
+  cn,
+  formatCnpj,
+  formatCpf,
+  formatCelular,
+  isValidCnpj,
+  isValidCpf,
+} from "@/lib/utils";
 import { getApiErrorMessage } from "@/services/api";
 import { analytics } from "@/lib/analytics";
+import { Button } from "@/components/ui/button";
 
 interface FormData {
   razaoSocial: string;
@@ -20,8 +34,15 @@ interface FormData {
 }
 
 const INITIAL: FormData = {
-  razaoSocial: "", cnpj: "", nomeResponsavel: "", cpfResponsavel: "",
-  cargoResponsavel: "", email: "", telefone: "", senha: "", confirmarSenha: "",
+  razaoSocial: "",
+  cnpj: "",
+  nomeResponsavel: "",
+  cpfResponsavel: "",
+  cargoResponsavel: "",
+  email: "",
+  telefone: "",
+  senha: "",
+  confirmarSenha: "",
 };
 
 export default function CadastroPage(): ReactNode {
@@ -63,17 +84,27 @@ export default function CadastroPage(): ReactNode {
   const celularDigits = form.telefone.replace(/\D/g, "");
   const senhaCurta = form.senha.length > 0 && form.senha.length < 8;
   const senhaSemNumero = form.senha.length > 0 && !/[0-9]/.test(form.senha);
-  const senhasDiferentes = form.confirmarSenha.length > 0 && form.senha !== form.confirmarSenha;
-  const senhaValida = form.senha.length >= 8 && /[0-9]/.test(form.senha) && form.senha === form.confirmarSenha;
+  const senhasDiferentes =
+    form.confirmarSenha.length > 0 && form.senha !== form.confirmarSenha;
+  const senhaValida =
+    form.senha.length >= 8 &&
+    /[0-9]/.test(form.senha) &&
+    form.senha === form.confirmarSenha;
 
   async function handleSubmit(e: FormEvent): Promise<void> {
     e.preventDefault();
     if (form.senha.length < 8) {
-      addToast({ type: "error", title: "Senha deve ter no mínimo 8 caracteres" });
+      addToast({
+        type: "error",
+        title: "Senha deve ter no mínimo 8 caracteres",
+      });
       return;
     }
     if (!/[0-9]/.test(form.senha)) {
-      addToast({ type: "error", title: "A senha deve conter ao menos 1 número" });
+      addToast({
+        type: "error",
+        title: "A senha deve conter ao menos 1 número",
+      });
       return;
     }
     if (form.senha !== form.confirmarSenha) {
@@ -93,7 +124,11 @@ export default function CadastroPage(): ReactNode {
       analytics.track("form_start", { form: "cadastro" });
       const { signUp } = await import("@aws-amplify/auth");
       const email = form.email.trim().toLowerCase();
-      await signUp({ username: email, password: form.senha, options: { userAttributes: { email, "custom:tipo": "incorporadora" } } });
+      await signUp({
+        username: email,
+        password: form.senha,
+        options: { userAttributes: { email, "custom:tipo": "incorporadora" } },
+      });
       analytics.track("form_submit", { form: "cadastro" });
       analytics.track("signup");
       sessionStorage.setItem("atlas.pendingConfirmEmail", email);
@@ -108,10 +143,20 @@ export default function CadastroPage(): ReactNode {
           telefone: form.telefone.replace(/\D/g, ""),
         }),
       );
-      addToast({ type: "success", title: "Conta criada!", description: "Verifique seu e-mail para confirmar." });
-      navigate(`/confirmar-email?email=${encodeURIComponent(email)}`, { state: { email } });
+      addToast({
+        type: "success",
+        title: "Conta criada!",
+        description: "Verifique seu e-mail para confirmar.",
+      });
+      navigate(`/confirmar-email?email=${encodeURIComponent(email)}`, {
+        state: { email },
+      });
     } catch (err) {
-      addToast({ type: "error", title: "Erro no cadastro", description: getApiErrorMessage(err) });
+      addToast({
+        type: "error",
+        title: "Erro no cadastro",
+        description: getApiErrorMessage(err),
+      });
     } finally {
       setIsLoading(false);
     }
@@ -135,7 +180,11 @@ export default function CadastroPage(): ReactNode {
               <span
                 className={cn(
                   "text-base font-semibold tabular-nums",
-                  step > num ? "text-gold" : step === num ? "text-navy" : "text-muted-foreground",
+                  step > num
+                    ? "text-gold"
+                    : step === num
+                      ? "text-navy"
+                      : "text-muted-foreground",
                 )}
               >
                 {String(num)}
@@ -150,7 +199,12 @@ export default function CadastroPage(): ReactNode {
               </span>
             </div>
             {idx < STEPS.length - 1 && (
-              <div className={cn("mb-5 mx-1 h-px w-8 sm:w-12", step > num ? "bg-gold" : "bg-border")} />
+              <div
+                className={cn(
+                  "mb-5 mx-1 h-px w-8 sm:w-12",
+                  step > num ? "bg-gold" : "bg-border",
+                )}
+              />
             )}
           </div>
         ))}
@@ -160,17 +214,30 @@ export default function CadastroPage(): ReactNode {
         {step === 1 && (
           <div className="space-y-4">
             <div className="mb-5">
-              <h2 className="text-sm font-semibold text-foreground">Dados da Empresa</h2>
-              <p className="text-xs text-muted-foreground">Informações sobre sua incorporadora ou construtora.</p>
+              <h2 className="text-sm font-semibold text-foreground">
+                Dados da Empresa
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Informações sobre sua incorporadora ou construtora.
+              </p>
             </div>
             <div className="form-group">
               <label className="form-label">Razão Social</label>
-              <input className="field" placeholder="Ex: Construtora XYZ Ltda" value={form.razaoSocial} onChange={f("razaoSocial")} required />
+              <input
+                className="field"
+                placeholder="Ex: Construtora XYZ Ltda"
+                value={form.razaoSocial}
+                onChange={f("razaoSocial")}
+                required
+              />
             </div>
             <div className="form-group">
               <label className="form-label">CNPJ</label>
               <input
-                className={cn("field", cnpjCompleto && !cnpjValido && "field-error")}
+                className={cn(
+                  "field",
+                  cnpjCompleto && !cnpjValido && "field-error",
+                )}
                 placeholder="00.000.000/0001-00"
                 value={form.cnpj}
                 onChange={onCnpjChange}
@@ -178,10 +245,21 @@ export default function CadastroPage(): ReactNode {
                 maxLength={18}
                 required
               />
-              {cnpjCompleto && !cnpjValido && <p className="form-error">CNPJ inválido</p>}
-              {cnpjValido && <p className="mt-1 text-xs font-medium text-status-success">CNPJ válido</p>}
+              {cnpjCompleto && !cnpjValido && (
+                <p className="form-error">CNPJ inválido</p>
+              )}
+              {cnpjValido && (
+                <p className="mt-1 text-xs font-medium text-status-success">
+                  CNPJ válido
+                </p>
+              )}
             </div>
-            <button type="button" onClick={() => setStep(2)} disabled={!form.razaoSocial || !cnpjValido} className="btn btn-navy mt-2 w-full">
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              disabled={!form.razaoSocial || !cnpjValido}
+              className="btn btn-navy mt-2 w-full"
+            >
               Continuar
             </button>
           </div>
@@ -190,18 +268,31 @@ export default function CadastroPage(): ReactNode {
         {step === 2 && (
           <div className="space-y-4">
             <div className="mb-5">
-              <h2 className="text-sm font-semibold text-foreground">Responsável Legal</h2>
-              <p className="text-xs text-muted-foreground">Dados do representante da empresa</p>
+              <h2 className="text-sm font-semibold text-foreground">
+                Responsável Legal
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Dados do representante da empresa
+              </p>
             </div>
             <div className="form-group">
               <label className="form-label">Nome Completo</label>
-              <input className="field" placeholder="Nome do responsável" value={form.nomeResponsavel} onChange={f("nomeResponsavel")} required />
+              <input
+                className="field"
+                placeholder="Nome do responsável"
+                value={form.nomeResponsavel}
+                onChange={f("nomeResponsavel")}
+                required
+              />
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="form-group">
                 <label className="form-label">CPF</label>
                 <input
-                  className={cn("field", cpfCompleto && !cpfValido && "field-error")}
+                  className={cn(
+                    "field",
+                    cpfCompleto && !cpfValido && "field-error",
+                  )}
                   placeholder="000.000.000-00"
                   value={form.cpfResponsavel}
                   onChange={onCpfChange}
@@ -209,12 +300,24 @@ export default function CadastroPage(): ReactNode {
                   maxLength={14}
                   required
                 />
-                {cpfCompleto && !cpfValido && <p className="form-error">CPF inválido</p>}
-                {cpfValido && <p className="mt-1 text-xs font-medium text-status-success">CPF válido</p>}
+                {cpfCompleto && !cpfValido && (
+                  <p className="form-error">CPF inválido</p>
+                )}
+                {cpfValido && (
+                  <p className="mt-1 text-xs font-medium text-status-success">
+                    CPF válido
+                  </p>
+                )}
               </div>
               <div className="form-group">
                 <label className="form-label">Cargo</label>
-                <input className="field" placeholder="Ex: Diretor" value={form.cargoResponsavel} onChange={f("cargoResponsavel")} required />
+                <input
+                  className="field"
+                  placeholder="Ex: Diretor"
+                  value={form.cargoResponsavel}
+                  onChange={f("cargoResponsavel")}
+                  required
+                />
               </div>
             </div>
             <div className="form-group">
@@ -233,10 +336,23 @@ export default function CadastroPage(): ReactNode {
               </div>
             </div>
             <div className="mt-2 flex gap-3">
-              <button type="button" onClick={() => setStep(1)} className="btn btn-outline flex-1">
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="btn btn-outline flex-1"
+              >
                 Voltar
               </button>
-              <button type="button" onClick={() => setStep(3)} disabled={!form.nomeResponsavel || !cpfValido || celularDigits.length !== 11} className="btn btn-navy flex-1">
+              <button
+                type="button"
+                onClick={() => setStep(3)}
+                disabled={
+                  !form.nomeResponsavel ||
+                  !cpfValido ||
+                  celularDigits.length !== 11
+                }
+                className="btn btn-navy flex-1"
+              >
                 Continuar
               </button>
             </div>
@@ -246,14 +362,25 @@ export default function CadastroPage(): ReactNode {
         {step === 3 && (
           <div className="space-y-4">
             <div className="mb-5">
-              <h2 className="text-sm font-semibold text-foreground">Dados de Acesso</h2>
-              <p className="text-xs text-muted-foreground">E-mail e senha para acessar a plataforma</p>
+              <h2 className="text-sm font-semibold text-foreground">
+                Dados de Acesso
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                E-mail e senha para acessar a plataforma
+              </p>
             </div>
             <div className="form-group">
               <label className="form-label">E-mail corporativo</label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <input type="email" className="field pl-10" placeholder="contato@empresa.com.br" value={form.email} onChange={f("email")} required />
+                <input
+                  type="email"
+                  className="field pl-10"
+                  placeholder="contato@empresa.com.br"
+                  value={form.email}
+                  onChange={f("email")}
+                  required
+                />
               </div>
             </div>
             <div className="form-group">
@@ -261,50 +388,81 @@ export default function CadastroPage(): ReactNode {
               <div className="relative">
                 <input
                   type={showPwd ? "text" : "password"}
-                  className={cn("field pr-10", (senhaCurta || senhaSemNumero) && "field-error")}
+                  className={cn(
+                    "field pr-10",
+                    (senhaCurta || senhaSemNumero) && "field-error",
+                  )}
                   placeholder="Mínimo 8 caracteres, com 1 número"
                   value={form.senha}
                   onChange={f("senha")}
                   required
                   minLength={8}
                 />
-                <button type="button" onClick={() => setShowPwd((p) => !p)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground">
-                  {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                <button
+                  type="button"
+                  onClick={() => setShowPwd((p) => !p)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                >
+                  {showPwd ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
                 </button>
               </div>
-              {(senhaCurta || senhaSemNumero) && <p className="form-error">Use no mínimo 8 caracteres e ao menos 1 número</p>}
+              {(senhaCurta || senhaSemNumero) && (
+                <p className="form-error">
+                  Use no mínimo 8 caracteres e ao menos 1 número
+                </p>
+              )}
             </div>
             <div className="form-group">
               <label className="form-label">Confirmar Senha</label>
               <div className="relative">
                 <input
                   type={showConfirmPwd ? "text" : "password"}
-                  className={cn("field pr-10", senhasDiferentes && "field-error")}
+                  className={cn(
+                    "field pr-10",
+                    senhasDiferentes && "field-error",
+                  )}
                   placeholder="Repita a senha"
                   value={form.confirmarSenha}
                   onChange={f("confirmarSenha")}
                   required
                 />
-                <button type="button" onClick={() => setShowConfirmPwd((p) => !p)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground">
-                  {showConfirmPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPwd((p) => !p)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                >
+                  {showConfirmPwd ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
                 </button>
               </div>
-              {senhasDiferentes && <p className="form-error">As senhas não conferem</p>}
+              {senhasDiferentes && (
+                <p className="form-error">As senhas não conferem</p>
+              )}
             </div>
             <div className="mt-2 flex gap-3">
-              <button type="button" onClick={() => setStep(2)} className="btn btn-outline flex-1">
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="btn btn-outline flex-1"
+              >
                 Voltar
               </button>
-              <button type="submit" disabled={isLoading || !senhaValida} className="btn btn-navy flex-1">
-                {isLoading ? (
-                  <>
-                    <span className="h-4 w-4 animate-spin border-2 border-white/30 border-t-white" />
-                    Criando...
-                  </>
-                ) : (
-                  "Criar conta"
-                )}
-              </button>
+              <Button
+                type="submit"
+                variant="navy"
+                className="flex-1"
+                isLoading={isLoading}
+                disabled={!senhaValida}
+              >
+                Criar conta
+              </Button>
             </div>
           </div>
         )}

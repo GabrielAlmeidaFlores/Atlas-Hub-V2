@@ -253,6 +253,56 @@ test('card.move expectedColumnId condition rejects concurrent column change atom
   assert.equal(after.cards.find((item) => item.cardId === card.cardId)?.columnId, targetColumnId);
 });
 
+test('listCardExecutions returns only executions for the requested card with automation name', async () => {
+  const { service, boardId, columnId } = await setup();
+  const created = await service.create(boardId, createInput(columnId, { name: 'Criar card CRM' }), { userId: 'admin-1', email: 'admin1@atlashub.com' });
+  const first = await service.execute({
+    automationId: created.automation.automationId,
+    payload: { nome: 'Primeiro' },
+    idempotencyKey: 'card-history-1',
+  });
+  const second = await service.execute({
+    automationId: created.automation.automationId,
+    payload: { nome: 'Segundo' },
+    idempotencyKey: 'card-history-2',
+  });
+  assert.ok(first.cardId !== undefined && second.cardId !== undefined);
+  const page = await service.listCardExecutions(boardId, first.cardId);
+  assert.equal(page.items.length, 1);
+  assert.equal(page.items[0]?.cardId, first.cardId);
+  assert.equal(page.items[0]?.automationName, 'Criar card CRM');
+  assert.equal(page.items.some((item) => item.cardId === second.cardId), false);
+});
+
+test('listCardExecutions includes failed executions for an existing card', async () => {
+  const { boardService, service, boardId, columnId } = await setup();
+  const card = await boardService.createCard(boardId, { columnId, title: 'Card com histórico' }, 'admin-1');
+  const created = await service.create(boardId, createInput(columnId, {
+    name: 'Mover pelo CRM',
+    actionType: 'card.move',
+    mapping: [
+      { target: 'cardId', source: 'fixed', value: card.cardId, required: true },
+      { target: 'columnId', source: 'fixed', value: columnId, required: true },
+    ],
+  }), { userId: 'admin-1', email: 'admin1@atlashub.com' });
+  boardService.moveCard = async () => {
+    throw new ValidationError([{ field: 'columnId', message: 'Coluna inválida' }]);
+  };
+  await assert.rejects(
+    () => service.execute({
+      automationId: created.automation.automationId,
+      payload: {},
+      idempotencyKey: 'card-failed-1',
+    }),
+    (error: unknown) => error instanceof AutomationError && error.code === 'VALIDATION_ERROR',
+  );
+  const page = await service.listCardExecutions(boardId, card.cardId);
+  assert.equal(page.items.length, 1);
+  assert.equal(page.items[0]?.cardId, card.cardId);
+  assert.equal(page.items[0]?.status, 'failed');
+  assert.equal(page.items[0]?.automationName, 'Mover pelo CRM');
+});
+
 test('update clears description when null is sent', async () => {
   const { service, boardId, columnId } = await setup();
   const created = await service.create(boardId, createInput(columnId, { description: 'Descrição inicial' }), { userId: 'admin-1', email: 'admin1@atlashub.com' });

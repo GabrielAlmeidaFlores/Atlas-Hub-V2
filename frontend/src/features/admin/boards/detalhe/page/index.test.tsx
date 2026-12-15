@@ -65,6 +65,7 @@ describe("AdminBoardsDetalhePage", () => {
     expect(await screen.findByText("Configurar quadro")).toBeInTheDocument();
     expect(screen.getByLabelText("Nome do quadro")).toHaveValue("Leads");
     fireEvent.click(screen.getByRole("button", { name: "Colunas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Nova coluna" }));
     expect(screen.getByPlaceholderText("Nova coluna")).toBeInTheDocument();
   });
 });

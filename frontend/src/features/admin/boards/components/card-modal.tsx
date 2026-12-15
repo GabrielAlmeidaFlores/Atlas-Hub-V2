@@ -13,6 +13,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { boardsApi } from "@/services/boards";
+import {
+  boardAutomationsApi,
+  type AutomationExecution,
+} from "@/services/board-automations";
 import { getApiErrorMessage, getApiErrorFields } from "@/services/api";
 import { useToastStore } from "@/stores/toast";
 import type {
@@ -24,6 +28,7 @@ import type {
   BoardView,
 } from "@/types";
 import { Modal } from "@/components/ui/modal";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
@@ -113,6 +118,60 @@ function HistoryIcon({
   if (action === "moved") return <ArrowRightLeft className="h-3 w-3" />;
   if (action === "removed") return <Trash2 className="h-3 w-3" />;
   return <Archive className="h-3 w-3" />;
+}
+
+type HistoryTone = "success" | "warning" | "danger" | "navy" | "neutral";
+
+interface UnifiedHistoryEntry {
+  readonly id: string;
+  readonly kind: "board" | "integration" | "automation";
+  readonly kindLabel: string;
+  readonly createdAt: string;
+  readonly title: string;
+  readonly description: string;
+  readonly actor: string;
+  readonly meta?: string;
+  readonly error?: string;
+  readonly icon: ReactNode;
+  readonly tone: HistoryTone;
+}
+
+const AUTOMATION_ACTION_LABELS: Record<
+  AutomationExecution["actionType"],
+  string
+> = {
+  "card.create": "Criar card",
+  "card.update": "Atualizar card",
+  "card.move": "Mover card",
+  "card.archive": "Arquivar card",
+  "card.upsert": "Criar ou atualizar card",
+};
+
+function historyToneClass(tone: HistoryTone): string {
+  if (tone === "success")
+    return "border-status-success-border bg-status-success-subtle text-status-success";
+  if (tone === "warning")
+    return "border-status-warning-border bg-status-warning-subtle text-status-warning";
+  if (tone === "danger")
+    return "border-status-danger-border bg-status-danger-subtle text-status-danger";
+  if (tone === "navy") return "border-navy-200 bg-navy-50 text-navy";
+  return "border-border bg-muted text-muted-foreground";
+}
+
+function boardHistoryTone(action: BoardCardHistoryAction): HistoryTone {
+  if (action === "created") return "success";
+  if (action === "updated") return "navy";
+  if (action === "moved") return "warning";
+  return "danger";
+}
+
+function integrationHistoryTone(
+  status: BoardIntegrationDelivery["status"],
+): HistoryTone {
+  if (status === "success") return "success";
+  if (status === "pending") return "warning";
+  if (status === "dead_letter") return "danger";
+  return "danger";
 }
 
 interface CardModalProps {
@@ -272,8 +331,10 @@ export function CardModal({
   const [integrationDeliveries, setIntegrationDeliveries] = useState<
     readonly BoardIntegrationDelivery[]
   >([]);
-  const [isIntegrationDeliveriesLoading, setIsIntegrationDeliveriesLoading] =
-    useState(false);
+  const [automationExecutions, setAutomationExecutions] = useState<
+    readonly AutomationExecution[]
+  >([]);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -314,22 +375,29 @@ export function CardModal({
   useEffect(() => {
     if (!open || cardId === undefined) {
       setIntegrationDeliveries([]);
-      setIsIntegrationDeliveriesLoading(false);
+      setAutomationExecutions([]);
+      setIsHistoryLoading(false);
       return;
     }
     let cancelled = false;
     setIntegrationDeliveries([]);
-    setIsIntegrationDeliveriesLoading(true);
-    boardsApi
-      .listCardIntegrationDeliveries(board.board.boardId, cardId)
-      .then((page) => {
-        if (!cancelled) setIntegrationDeliveries(page.items);
-      })
-      .catch(() => {
-        if (!cancelled) setIntegrationDeliveries([]);
+    setAutomationExecutions([]);
+    setIsHistoryLoading(true);
+    void Promise.allSettled([
+      boardsApi.listCardIntegrationDeliveries(board.board.boardId, cardId),
+      boardAutomationsApi.listCardExecutions(board.board.boardId, cardId),
+    ])
+      .then(([deliveries, executions]) => {
+        if (cancelled) return;
+        setIntegrationDeliveries(
+          deliveries.status === "fulfilled" ? deliveries.value.items : [],
+        );
+        setAutomationExecutions(
+          executions.status === "fulfilled" ? executions.value.items : [],
+        );
       })
       .finally(() => {
-        if (!cancelled) setIsIntegrationDeliveriesLoading(false);
+        if (!cancelled) setIsHistoryLoading(false);
       });
     return () => {
       cancelled = true;
@@ -366,6 +434,56 @@ export function CardModal({
                 ]
               : []),
           ];
+
+  const unifiedHistory: readonly UnifiedHistoryEntry[] = [
+    ...historyEntries.map((entry): UnifiedHistoryEntry => ({
+      id: `board-${entry.historyId}`,
+      kind: "board",
+      kindLabel: "Board",
+      createdAt: entry.createdAt,
+      title: historyLabel(entry.action),
+      description: entry.description,
+      actor:
+        entry.userEmail ?? (entry.userId !== "" ? entry.userId : "Sistema"),
+      icon: <HistoryIcon action={entry.action} />,
+      tone: boardHistoryTone(entry.action),
+    })),
+    ...integrationDeliveries.map((delivery): UnifiedHistoryEntry => ({
+      id: `integration-${delivery.integrationId}-${delivery.deliveryId}`,
+      kind: "integration",
+      kindLabel: "Integração",
+      createdAt: delivery.createdAt,
+      title: delivery.integrationName ?? delivery.integrationId,
+      description: `${integrationEventLabel(delivery.event)} · ${integrationStatusLabel(delivery.status)}${delivery.httpStatus !== undefined ? ` · HTTP ${String(delivery.httpStatus)}` : ""}`,
+      actor: "Integração",
+      meta: `${String(delivery.attempts)} tentativa${delivery.attempts !== 1 ? "s" : ""}`,
+      ...(delivery.error !== undefined ? { error: delivery.error } : {}),
+      icon: <IntegrationStatusIcon status={delivery.status} />,
+      tone: integrationHistoryTone(delivery.status),
+    })),
+    ...automationExecutions.map((execution): UnifiedHistoryEntry => ({
+      id: `automation-${execution.executionId}`,
+      kind: "automation",
+      kindLabel: "Automação",
+      createdAt: execution.createdAt,
+      title: execution.automationName ?? execution.automationId ?? "Automação",
+      description: `${AUTOMATION_ACTION_LABELS[execution.actionType]} · ${execution.status === "success" ? "Sucesso" : "Falha"} · HTTP ${String(execution.httpStatus)}${execution.operation !== undefined ? ` · ${execution.operation}` : ""}`,
+      actor: "Automação",
+      meta: `${String(execution.durationMs)}ms`,
+      ...(execution.errorMessage !== undefined
+        ? {
+            error: `${execution.errorCode ?? "Erro"}: ${execution.errorMessage}`,
+          }
+        : {}),
+      icon:
+        execution.status === "success" ? (
+          <CheckCircle2 className="h-3.5 w-3.5 text-status-success" />
+        ) : (
+          <XCircle className="h-3.5 w-3.5 text-status-danger" />
+        ),
+      tone: execution.status === "success" ? "success" : "danger",
+    })),
+  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   function clearFieldError(key: string): void {
     setFieldErrors((prev) => {
@@ -691,26 +809,33 @@ export function CardModal({
                   Histórico
                 </p>
                 <p className="text-sm font-medium text-foreground">
-                  Alterações do card
+                  Alterações, integrações e automações
                 </p>
               </div>
               <span className="shrink-0 rounded-full border border-border bg-card px-2 py-0.5 text-[10px] text-muted-foreground">
-                {historyEntries.length} registro
-                {historyEntries.length !== 1 ? "s" : ""}
+                {unifiedHistory.length} registro
+                {unifiedHistory.length !== 1 ? "s" : ""}
               </span>
             </header>
-            {historyEntries.length === 0 ? (
+            {isHistoryLoading ? (
+              <div className="space-y-4 p-4">
+                <SkeletonList
+                  className="space-y-4"
+                  itemClassName="h-10 w-full"
+                />
+              </div>
+            ) : unifiedHistory.length === 0 ? (
               <p className="px-4 py-5 text-xs text-muted-foreground">
-                O histórico será registrado após salvar o card.
+                Nenhum registro de histórico para este card.
               </p>
             ) : (
               <ol className="p-4">
-                {historyEntries.map((entry, index) => (
+                {unifiedHistory.map((entry, index) => (
                   <li
-                    key={entry.historyId}
+                    key={entry.id}
                     className="relative flex gap-3 pb-4 last:pb-0"
                   >
-                    {index < historyEntries.length - 1 && (
+                    {index < unifiedHistory.length - 1 && (
                       <span
                         className="absolute bottom-0 left-[13px] top-7 w-px bg-border"
                         aria-hidden="true"
@@ -719,24 +844,21 @@ export function CardModal({
                     <span
                       className={cn(
                         "relative z-10 mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border",
-                        entry.action === "created" &&
-                          "border-status-success-border bg-status-success-subtle text-status-success",
-                        entry.action === "updated" &&
-                          "border-navy-200 bg-navy-50 text-navy",
-                        entry.action === "moved" &&
-                          "border-status-warning-border bg-status-warning-subtle text-status-warning",
-                        (entry.action === "archived" ||
-                          entry.action === "removed") &&
-                          "border-status-danger-border bg-status-danger-subtle text-status-danger",
+                        historyToneClass(entry.tone),
                       )}
                     >
-                      <HistoryIcon action={entry.action} />
+                      {entry.icon}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <p className="text-xs font-semibold text-foreground">
-                          {historyLabel(entry.action)}
-                        </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <p className="text-xs font-semibold text-foreground">
+                            {entry.title}
+                          </p>
+                          <span className="rounded-full border border-border bg-muted/40 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
+                            {entry.kindLabel}
+                          </span>
+                        </div>
                         <time className="text-[10px] text-muted-foreground">
                           {formatDateTime(entry.createdAt)}
                         </time>
@@ -745,72 +867,12 @@ export function CardModal({
                         {entry.description}
                       </p>
                       <p className="mt-1 text-[10px] text-muted-foreground">
-                        {entry.userEmail ??
-                          (entry.userId !== "" ? entry.userId : "Sistema")}
+                        {entry.actor}
+                        {entry.meta !== undefined ? ` · ${entry.meta}` : ""}
                       </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-
-          <section className="overflow-hidden rounded-lg border border-border bg-card">
-            <header className="flex items-center justify-between gap-3 border-b border-border bg-muted/20 px-4 py-3">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Integrações
-                </p>
-                <p className="text-sm font-medium text-foreground">
-                  Execuções do card
-                </p>
-              </div>
-              <span className="shrink-0 rounded-full border border-border bg-card px-2 py-0.5 text-[10px] text-muted-foreground">
-                {integrationDeliveries.length} execu
-                {integrationDeliveries.length !== 1 ? "ções" : "ção"}
-              </span>
-            </header>
-            {isIntegrationDeliveriesLoading ? (
-              <p className="px-4 py-5 text-xs text-muted-foreground">
-                Carregando execuções de integração...
-              </p>
-            ) : integrationDeliveries.length === 0 ? (
-              <p className="px-4 py-5 text-xs text-muted-foreground">
-                Nenhuma execução de integração registrada para este card.
-              </p>
-            ) : (
-              <ol className="p-4">
-                {integrationDeliveries.map((delivery) => (
-                  <li
-                    key={`${delivery.integrationId}-${delivery.deliveryId}`}
-                    className="flex gap-3 border-t border-border py-3 first:border-t-0 first:pt-0 last:pb-0"
-                  >
-                    <span className="mt-0.5 shrink-0">
-                      <IntegrationStatusIcon status={delivery.status} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <p className="text-xs font-semibold text-foreground">
-                          {delivery.integrationName ?? delivery.integrationId}
-                        </p>
-                        <time className="text-[10px] text-muted-foreground">
-                          {formatDateTime(delivery.createdAt)}
-                        </time>
-                      </div>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {integrationEventLabel(delivery.event)} ·{" "}
-                        {integrationStatusLabel(delivery.status)}
-                        {delivery.httpStatus !== undefined
-                          ? ` · HTTP ${delivery.httpStatus}`
-                          : ""}
-                      </p>
-                      <p className="mt-1 text-[10px] text-muted-foreground">
-                        {delivery.attempts} tentativa
-                        {delivery.attempts !== 1 ? "s" : ""}
-                      </p>
-                      {delivery.error !== undefined && (
+                      {entry.error !== undefined && (
                         <p className="mt-1 text-xs text-status-danger">
-                          {delivery.error}
+                          {entry.error}
                         </p>
                       )}
                     </div>
@@ -901,7 +963,7 @@ export function CardModal({
                 isLoading={isSaving}
                 onClick={() => void handleSave()}
               >
-                {isSaving ? "Salvando…" : "Salvar"}
+                Salvar
               </Button>
             )}
             {!readOnly && error !== null && (

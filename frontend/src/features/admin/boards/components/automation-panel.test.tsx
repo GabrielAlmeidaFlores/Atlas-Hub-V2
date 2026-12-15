@@ -6,7 +6,13 @@ import { useToastStore } from "@/stores/toast";
 import { makeBoardView } from "../test-fixtures";
 
 vi.mock("@/services/board-automations", () => ({
-  BOARD_AUTOMATION_ACTIONS: ["card.create", "card.update", "card.move", "card.archive", "card.upsert"],
+  BOARD_AUTOMATION_ACTIONS: [
+    "card.create",
+    "card.update",
+    "card.move",
+    "card.archive",
+    "card.upsert",
+  ],
   boardAutomationsApi: {
     list: vi.fn(),
     create: vi.fn(),
@@ -49,16 +55,25 @@ describe("BoardAutomationPanel", () => {
   beforeEach(() => {
     useToastStore.setState({ toasts: [] });
     mocked.list.mockResolvedValue([automation]);
-    mocked.test.mockResolvedValue({ valid: true, action: "card.create", columnId: "col-1", changesPreview: ["Card será criado"] });
+    mocked.test.mockResolvedValue({
+      valid: true,
+      action: "card.create",
+      columnId: "col-1",
+      changesPreview: ["Card será criado"],
+    });
     mocked.listExecutions.mockResolvedValue({ items: [] });
-    mocked.rotateToken.mockResolvedValue({ automation, token: "autm_new_token" });
+    mocked.rotateToken.mockResolvedValue({
+      automation,
+      token: "autm_new_token",
+    });
     mocked.update.mockResolvedValue(automation);
   });
 
   test("lista automações do board", async () => {
     render(<BoardAutomationPanel board={makeBoardView()} />);
     expect(await screen.findByText("Criar card pelo CRM")).toBeTruthy();
-    expect(screen.getByText(/Criar card · 60 req\/min/)).toBeTruthy();
+    expect(screen.getByText("Criar card")).toBeTruthy();
+    expect(screen.getByText("60 req/min")).toBeTruthy();
   });
 
   test("executa dry-run pela interface", async () => {
@@ -66,7 +81,13 @@ describe("BoardAutomationPanel", () => {
     await screen.findByText("Criar card pelo CRM");
     fireEvent.click(screen.getByRole("button", { name: /Testar/ }));
     fireEvent.click(screen.getByRole("button", { name: "Executar teste" }));
-    await waitFor(() => expect(mocked.test).toHaveBeenCalledWith("board-1", "auto-1", expect.objectContaining({ title: "valor-exemplo" })));
+    await waitFor(() =>
+      expect(mocked.test).toHaveBeenCalledWith(
+        "board-1",
+        "auto-1",
+        expect.objectContaining({ title: "valor-exemplo" }),
+      ),
+    );
     expect(await screen.findByText(/changesPreview/)).toBeTruthy();
   });
 
@@ -74,7 +95,9 @@ describe("BoardAutomationPanel", () => {
     render(<BoardAutomationPanel board={makeBoardView()} />);
     await screen.findByText("Criar card pelo CRM");
     fireEvent.click(screen.getByRole("button", { name: /Token/ }));
-    await waitFor(() => expect(mocked.rotateToken).toHaveBeenCalledWith("board-1", "auto-1"));
+    await waitFor(() =>
+      expect(mocked.rotateToken).toHaveBeenCalledWith("board-1", "auto-1"),
+    );
     expect(await screen.findByText("autm_new_token")).toBeTruthy();
   });
 
@@ -84,7 +107,9 @@ describe("BoardAutomationPanel", () => {
     await screen.findByText("Criar card pelo CRM");
     fireEvent.click(screen.getByRole("button", { name: /Desativar/ }));
     await waitFor(() => {
-      const toast = useToastStore.getState().toasts.find((item) => item.type === "error");
+      const toast = useToastStore
+        .getState()
+        .toasts.find((item) => item.type === "error");
       expect(toast?.title).toBe("Erro ao atualizar automação");
     });
   });

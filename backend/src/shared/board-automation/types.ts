@@ -75,6 +75,7 @@ export interface BoardAutomationUpdateInput {
 
 export interface AutomationExecution {
   readonly automationId: string;
+  readonly automationName?: string | undefined;
   readonly executionId: string;
   readonly boardId: string;
   readonly actionType: BoardAutomationAction;

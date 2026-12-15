@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  Copy,
   History,
   KeyRound,
   Pencil,
@@ -11,11 +10,17 @@ import {
 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, Input, Textarea } from "@/components/ui/field";
+import { FormSection } from "@/components/ui/form-section";
+import { IconButton } from "@/components/ui/icon-button";
 import { Select } from "@/components/ui/select";
 import { CodeBlock } from "@/components/ui/code-block";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { useToastStore } from "@/stores/toast";
 import { getApiErrorMessage } from "@/services/api";
 import { VITE_API_URL } from "@/lib/env";
@@ -36,6 +41,18 @@ const ACTION_LABELS: Record<BoardAutomationAction, string> = {
   "card.move": "Mover card",
   "card.archive": "Arquivar card",
   "card.upsert": "Criar ou atualizar card (upsert)",
+};
+
+const ACTION_HELP: Record<BoardAutomationAction, string> = {
+  "card.create":
+    "Cria um novo card na coluna definida no mapeamento do payload.",
+  "card.update":
+    "Atualiza título, descrição, campos, labels ou responsáveis de um card existente.",
+  "card.move":
+    "Move um card para a coluna de destino; pode configurar uma coluna de origem opcional.",
+  "card.archive": "Arquiva um card existente.",
+  "card.upsert":
+    "Cria o card quando o cardId não existir; caso contrário, atualiza o card existente.",
 };
 
 const BASE_TARGETS: Record<BoardAutomationAction, readonly string[]> = {
@@ -253,6 +270,97 @@ function targetOptions(
   return [...BASE_TARGETS[actionType], ...fields];
 }
 
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function setNestedExample(
+  target: Record<string, unknown>,
+  path: string,
+  value: unknown,
+): void {
+  const parts = path.split(".").filter((part) => part.length > 0);
+  if (parts.length === 0) return;
+  let current = target;
+  parts.forEach((part, index) => {
+    const isLast = index === parts.length - 1;
+    if (isLast) {
+      current[part] = value;
+      return;
+    }
+    const existing = current[part];
+    const isObject =
+      typeof existing === "object" &&
+      existing !== null &&
+      !Array.isArray(existing);
+    if (isObject) {
+      current = existing as Record<string, unknown>;
+      return;
+    }
+    const next: Record<string, unknown> = {};
+    current[part] = next;
+    current = next;
+  });
+}
+
+function exampleValueForTarget(target: string, board: BoardView): unknown {
+  if (target === "columnId") return board.columns[0]?.columnId ?? "column-id";
+  if (target === "cardId") return "00000000-0000-4000-8000-000000000000";
+  if (target === "title") return "Card de exemplo";
+  if (target === "description") return "Descrição de exemplo do card.";
+  if (target === "position") return 0;
+  if (target === "pinned") return false;
+  if (target === "labelIds" || target === "assigneeEmails") return [];
+  if (target === "templateId")
+    return board.templates[0]?.templateId ?? "template-id";
+  return "valor-exemplo";
+}
+
+function buildAutomationExamplePayload(
+  board: BoardView,
+  form: AutomationForm,
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  for (const rule of form.mapping) {
+    if (rule.source !== "body") continue;
+    const path = rule.path.trim().length > 0 ? rule.path.trim() : rule.target;
+    setNestedExample(payload, path, exampleValueForTarget(rule.target, board));
+  }
+  if (form.idempotencySource === "body") {
+    setNestedExample(
+      payload,
+      form.bodyPath.trim().length > 0 ? form.bodyPath.trim() : "idempotencyKey",
+      "idempotency-key-exemplo",
+    );
+  }
+  return payload;
+}
+
+function buildAutomationCurlPreview(
+  board: BoardView,
+  form: AutomationForm,
+  automationId: string | undefined,
+): string {
+  const payload = buildAutomationExamplePayload(board, form);
+  const baseUrl =
+    VITE_API_URL.length > 0 ? VITE_API_URL : "https://api.exemplo.com";
+  const targetUrl = `${baseUrl}/automations/${automationId ?? "{automationId}"}`;
+  const lines = [
+    `# Automação: ${form.name.trim().length > 0 ? form.name.trim() : "Nova automação"}`,
+    form.enabled
+      ? "# Status: ativa"
+      : "# Status: inativa — nenhuma requisição será aceita",
+    `curl -X POST ${shellQuote(targetUrl)} \\`,
+    `  -H ${shellQuote("Content-Type: application/json")} \\`,
+    `  -H ${shellQuote("Authorization: Bearer <token-da-automacao>")} \\`,
+    ...(form.idempotencySource === "header"
+      ? [`  -H ${shellQuote("Idempotency-Key: <idempotency-key>")} \\`]
+      : []),
+    `  --data-raw ${shellQuote(JSON.stringify(payload, null, 2))}`,
+  ];
+  return lines.join("\n");
+}
+
 export function BoardAutomationPanel({
   board,
 }: {
@@ -278,6 +386,7 @@ export function BoardAutomationPanel({
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
   const [historyFor, setHistoryFor] = useState<BoardAutomation | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [executions, setExecutions] = useState<readonly AutomationExecution[]>(
     [],
   );
@@ -525,6 +634,7 @@ export function BoardAutomationPanel({
     setHistoryFor(automation);
     setExecutions([]);
     setNextCursor(undefined);
+    setHistoryLoading(true);
     try {
       const page = await boardAutomationsApi.listExecutions(
         boardId,
@@ -538,6 +648,8 @@ export function BoardAutomationPanel({
         title: "Erro ao carregar execuções",
         description: getApiErrorMessage(error),
       });
+    } finally {
+      setHistoryLoading(false);
     }
   }
 
@@ -560,12 +672,24 @@ export function BoardAutomationPanel({
     }
   }
 
-  function copy(value: string): void {
-    void navigator.clipboard.writeText(value).then(
-      () => addToast({ type: "success", title: "Copiado" }),
-      () => addToast({ type: "error", title: "Não foi possível copiar" }),
-    );
+  async function copy(value: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(value);
+      addToast({ type: "success", title: "Copiado" });
+      return true;
+    } catch {
+      addToast({ type: "error", title: "Não foi possível copiar" });
+      return false;
+    }
   }
+
+  const examplePayload = buildAutomationExamplePayload(board, form);
+  const curlPreview = buildAutomationCurlPreview(
+    board,
+    form,
+    editing?.automationId,
+  );
+  const endpointUrl = `${VITE_API_URL.length > 0 ? VITE_API_URL : "<API_URL>"}/automations/${editing?.automationId ?? "{automationId}"}`;
 
   return (
     <div className="space-y-5">
@@ -579,40 +703,43 @@ export function BoardAutomationPanel({
             quadro.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
+        <Button
+          variant="primary"
+          size="sm"
           onClick={openCreate}
+          leftIcon={<Plus className="h-4 w-4" />}
         >
-          <Plus className="h-4 w-4" /> Nova automação
-        </button>
+          Nova automação
+        </Button>
       </div>
 
       {token !== null && (
-        <div className="rounded-lg border border-status-warning-border bg-status-warning-subtle p-4">
-          <p className="text-sm font-semibold text-status-warning">
-            Copie o token agora. Ele não será exibido novamente.
-          </p>
-          <div className="mt-2 flex items-center gap-2">
-            <code className="min-w-0 flex-1 break-all rounded-md border border-border bg-card px-3 py-2 text-xs">
-              {token.value}
-            </code>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => copy(token.value)}
-            >
-              <Copy className="h-4 w-4" /> Copiar
-            </button>
-          </div>
-          <p className="mt-2 break-all text-xs text-muted-foreground">
-            POST {VITE_API_URL}/automations/{token.automationId}
-          </p>
-        </div>
+        <Alert
+          tone="warning"
+          title="Copie o token agora. Ele não será exibido novamente."
+        >
+          <CodeBlock
+            language="text"
+            showLineNumbers={false}
+            onCopy={() => copy(token.value)}
+            className="mt-2 [&_code]:min-w-0 [&_code]:whitespace-pre-wrap [&_code]:break-all [&_code]:py-2"
+          >
+            {token.value}
+          </CodeBlock>
+          <CodeBlock
+            language="text"
+            showLineNumbers={false}
+            className="mt-2 [&_code]:min-w-0 [&_code]:whitespace-pre-wrap [&_code]:break-all [&_code]:py-2"
+          >
+            {`POST ${VITE_API_URL}/automations/${token.automationId}`}
+          </CodeBlock>
+        </Alert>
       )}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Carregando…</p>
+        <div className="space-y-3">
+          <SkeletonList itemClassName="h-24 w-full rounded-lg" />
+        </div>
       ) : items.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
           Nenhuma automação configurada.
@@ -620,92 +747,89 @@ export function BoardAutomationPanel({
       ) : (
         <div className="space-y-3">
           {items.map((automation) => (
-            <div
-              key={automation.automationId}
-              className="rounded-lg border border-border p-4"
-            >
+            <Card key={automation.automationId} className="p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold text-foreground">
                       {automation.name}
                     </span>
-                    <span
-                      className={
-                        automation.enabled
-                          ? "text-[10px] font-medium text-status-success"
-                          : "text-[10px] font-medium text-muted-foreground"
-                      }
-                    >
+                    <Badge tone={automation.enabled ? "success" : "neutral"}>
                       {automation.enabled ? "Ativa" : "Inativa"}
-                    </span>
+                    </Badge>
+                    <Badge tone="navy">
+                      {ACTION_LABELS[automation.actionType]}
+                    </Badge>
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {ACTION_LABELS[automation.actionType]}
+                  <p className="text-xs text-muted-foreground">
                     {automation.actionType === "card.move" &&
                     typeof automation.actionConfig?.["fromColumnId"] ===
                       "string"
-                      ? ` · ${board.columns.find((column) => column.columnId === automation.actionConfig["fromColumnId"])?.name ?? "origem configurada"} → ${board.columns.find((column) => column.columnId === automation.mapping.find((rule) => rule.target === "columnId")?.value)?.name ?? "destino"}`
+                      ? `${board.columns.find((column) => column.columnId === automation.actionConfig["fromColumnId"])?.name ?? "origem configurada"} → ${board.columns.find((column) => column.columnId === automation.mapping.find((rule) => rule.target === "columnId")?.value)?.name ?? "destino"} · `
                       : ""}
-                    {" · "}
                     {automation.rateLimitPerMinute} req/min
                   </p>
                   {automation.description !== undefined && (
-                    <p className="mt-1 text-xs text-foreground">
+                    <p className="text-xs text-foreground">
                       {automation.description}
                     </p>
                   )}
-                  <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+                  <p className="break-all font-mono text-[10px] text-muted-foreground">
                     POST /automations/{automation.automationId}
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
                     onClick={() => void openTest(automation)}
+                    leftIcon={<Play className="h-3.5 w-3.5" />}
                   >
-                    <Play className="h-3.5 w-3.5" /> Testar
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
+                    Testar
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
                     onClick={() => openEdit(automation)}
+                    leftIcon={<Pencil className="h-3.5 w-3.5" />}
                   >
-                    <Pencil className="h-3.5 w-3.5" /> Editar
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
+                    Editar
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={() => void toggleEnabled(automation)}
+                    leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />{" "}
                     {automation.enabled ? "Desativar" : "Ativar"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={() => void rotateToken(automation)}
+                    leftIcon={<KeyRound className="h-3.5 w-3.5" />}
                   >
-                    <KeyRound className="h-3.5 w-3.5" /> Token
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
+                    Token
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={() => void openHistory(automation)}
+                    leftIcon={<History className="h-3.5 w-3.5" />}
                   >
-                    <History className="h-3.5 w-3.5" /> Execuções
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm text-status-danger"
+                    Execuções
+                  </Button>
+                  <IconButton
+                    label="Excluir automação"
+                    variant="ghost"
+                    className="text-status-danger"
                     onClick={() => void remove(automation)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  </IconButton>
                 </div>
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       )}
@@ -717,76 +841,86 @@ export function BoardAutomationPanel({
         size="2xl"
       >
         <div className="space-y-4">
-          <Field label="Nome" htmlFor="automation-name">
-            <Input
-              id="automation-name"
-              value={form.name}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, name: event.target.value }))
-              }
-              maxLength={120}
-            />
-          </Field>
-          <Field label="Descrição" htmlFor="automation-description">
-            <Input
-              id="automation-description"
-              value={form.description}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  description: event.target.value,
-                }))
-              }
-              maxLength={500}
-            />
-          </Field>
-          <Field label="Ação" htmlFor="automation-action">
-            <Select
-              id="automation-action"
-              value={form.actionType}
-              onValueChange={(value) =>
-                changeAction(value as BoardAutomationAction)
-              }
-              options={BOARD_AUTOMATION_ACTIONS.map((action) => ({
-                value: action,
-                label: ACTION_LABELS[action],
-              }))}
-            />
-          </Field>
-          <Checkbox
-            label="Automação ativa"
-            checked={form.enabled}
-            onChange={(checked) =>
-              setForm((current) => ({ ...current, enabled: checked }))
-            }
-          />
-          {form.actionType === "card.move" && (
-            <Field
-              label="Coluna de origem (opcional)"
-              htmlFor="automation-from-column"
-            >
-              <Select
-                id="automation-from-column"
-                value={form.fromColumnId}
-                onValueChange={(value) =>
-                  setForm((current) => ({ ...current, fromColumnId: value }))
+          <FormSection title="Identificação">
+            <Field label="Nome" htmlFor="automation-name">
+              <Input
+                id="automation-name"
+                value={form.name}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    name: event.target.value,
+                  }))
                 }
-                options={[
-                  { value: "", label: "Qualquer coluna" },
-                  ...board.columns
-                    .filter((column) => column.archivedAt === undefined)
-                    .map((column) => ({
-                      value: column.columnId,
-                      label: column.name,
-                    })),
-                ]}
+                maxLength={120}
               />
             </Field>
-          )}
+            <Field label="Descrição" htmlFor="automation-description">
+              <Input
+                id="automation-description"
+                value={form.description}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    description: event.target.value,
+                  }))
+                }
+                maxLength={500}
+              />
+            </Field>
+          </FormSection>
+          <FormSection title="Ação">
+            <Field label="Ação" htmlFor="automation-action">
+              <Select
+                id="automation-action"
+                value={form.actionType}
+                onValueChange={(value) =>
+                  changeAction(value as BoardAutomationAction)
+                }
+                options={BOARD_AUTOMATION_ACTIONS.map((action) => ({
+                  value: action,
+                  label: ACTION_LABELS[action],
+                }))}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                {ACTION_HELP[form.actionType]}
+              </p>
+            </Field>
+            <Checkbox
+              label="Automação ativa"
+              checked={form.enabled}
+              onChange={(checked) =>
+                setForm((current) => ({ ...current, enabled: checked }))
+              }
+            />
+            {form.actionType === "card.move" && (
+              <Field
+                label="Coluna de origem (opcional)"
+                htmlFor="automation-from-column"
+              >
+                <Select
+                  id="automation-from-column"
+                  value={form.fromColumnId}
+                  onValueChange={(value) =>
+                    setForm((current) => ({ ...current, fromColumnId: value }))
+                  }
+                  options={[
+                    { value: "", label: "Qualquer coluna" },
+                    ...board.columns
+                      .filter((column) => column.archivedAt === undefined)
+                      .map((column) => ({
+                        value: column.columnId,
+                        label: column.name,
+                      })),
+                  ]}
+                />
+              </Field>
+            )}
+          </FormSection>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="form-label">Mapeamento do payload</p>
+          <FormSection
+            title="Mapeamento do payload"
+            action={
               <Button
                 variant="outline"
                 size="sm"
@@ -795,7 +929,12 @@ export function BoardAutomationPanel({
               >
                 Campo
               </Button>
-            </div>
+            }
+          >
+            <p className="text-[11px] text-muted-foreground">
+              Cada linha liga um campo do card (destino) a um valor vindo do
+              payload, fixo ou do momento atual.
+            </p>
             {form.mapping.map((rule, index) => (
               <div
                 key={`${rule.target}-${String(index)}`}
@@ -831,7 +970,7 @@ export function BoardAutomationPanel({
                   <Input
                     className="h-9 py-1 text-xs"
                     aria-label="Caminho no payload"
-                    placeholder="caminho no payload"
+                    placeholder="ex.: message.metadata.cardId"
                     value={rule.path}
                     onChange={(event) =>
                       updateMapping(index, { path: event.target.value })
@@ -886,63 +1025,101 @@ export function BoardAutomationPanel({
                 )}
               </div>
             ))}
-          </div>
+          </FormSection>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Idempotência" htmlFor="automation-idempotency">
-              <Select
-                id="automation-idempotency"
-                value={form.idempotencySource}
-                onValueChange={(value) =>
-                  setForm((current) => ({
-                    ...current,
-                    idempotencySource: value as "header" | "body",
-                  }))
-                }
-                options={[
-                  { value: "header", label: "Header Idempotency-Key" },
-                  { value: "body", label: "Campo do payload" },
-                ]}
-              />
-            </Field>
-            {form.idempotencySource === "body" ? (
-              <Field label="Caminho do campo" htmlFor="automation-body-path">
+          <FormSection title="Segurança e idempotência">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Idempotência" htmlFor="automation-idempotency">
+                <Select
+                  id="automation-idempotency"
+                  value={form.idempotencySource}
+                  onValueChange={(value) =>
+                    setForm((current) => ({
+                      ...current,
+                      idempotencySource: value as "header" | "body",
+                    }))
+                  }
+                  options={[
+                    { value: "header", label: "Header Idempotency-Key" },
+                    { value: "body", label: "Campo do payload" },
+                  ]}
+                />
+              </Field>
+              {form.idempotencySource === "body" ? (
+                <Field label="Caminho do campo" htmlFor="automation-body-path">
+                  <Input
+                    id="automation-body-path"
+                    value={form.bodyPath}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        bodyPath: event.target.value,
+                      }))
+                    }
+                    placeholder="idempotencyKey"
+                  />
+                </Field>
+              ) : (
+                <div />
+              )}
+              <Field
+                label="Requisições por minuto"
+                htmlFor="automation-rate-limit"
+              >
                 <Input
-                  id="automation-body-path"
-                  value={form.bodyPath}
+                  id="automation-rate-limit"
+                  type="number"
+                  min={1}
+                  max={300}
+                  value={form.rateLimit}
                   onChange={(event) =>
                     setForm((current) => ({
                       ...current,
-                      bodyPath: event.target.value,
+                      rateLimit: event.target.value,
                     }))
                   }
-                  placeholder="idempotencyKey"
                 />
               </Field>
-            ) : (
-              <div />
-            )}
-            <Field
-              label="Requisições por minuto"
-              htmlFor="automation-rate-limit"
-            >
-              <Input
-                id="automation-rate-limit"
-                type="number"
-                min={1}
-                max={300}
-                value={form.rateLimit}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    rateLimit: event.target.value,
-                  }))
-                }
-              />
-            </Field>
-          </div>
+            </div>
+          </FormSection>
+
+          <FormSection title="Exemplos do webhook" className="bg-muted/20">
+            <div>
+              <CodeBlock
+                language="text"
+                showLineNumbers={false}
+                className="[&_code]:min-w-0 [&_code]:whitespace-pre-wrap [&_code]:break-all [&_code]:py-2"
+              >
+                {`POST ${endpointUrl}`}
+              </CodeBlock>
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                Header obrigatório: Authorization: Bearer &lt;token&gt;. Os
+                exemplos abaixo usam os valores atuais do formulário.
+              </p>
+            </div>
+            <div className="mt-3 space-y-3">
+              <CodeBlock
+                language="json"
+                title="Payload de exemplo"
+                description="Este JSON mostra o corpo que será enviado no POST do webhook. As chaves são geradas pelo mapeamento configurado acima e os valores de exemplo indicam o formato que o sistema externo deve enviar para executar a ação escolhida."
+                maxHeight="lg"
+                onCopy={() => copy(JSON.stringify(examplePayload, null, 2))}
+              >
+                {JSON.stringify(examplePayload, null, 2)}
+              </CodeBlock>
+              <CodeBlock
+                language="bash"
+                title="Exemplo de cURL"
+                description="Este comando reproduz a chamada HTTP esperada pelo webhook: método POST para a URL exibida acima, token no cabeçalho Authorization e o payload JSON no corpo. Use-o para testar a integração ou como referência para implementar o envio no seu sistema."
+                maxHeight="lg"
+                onCopy={() => copy(curlPreview)}
+              >
+                {curlPreview}
+              </CodeBlock>
+            </div>
+          </FormSection>
         </div>
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="mt-4 border-t border-border pt-4 flex justify-end gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -957,11 +1134,7 @@ export function BoardAutomationPanel({
             disabled={form.name.trim().length === 0}
             onClick={() => void save()}
           >
-            {busy
-              ? "Salvando…"
-              : editing === null
-                ? "Criar automação"
-                : "Salvar"}
+            {editing === null ? "Criar automação" : "Salvar"}
           </Button>
         </div>
       </Modal>
@@ -987,7 +1160,14 @@ export function BoardAutomationPanel({
             <p className="text-sm text-status-danger">{testError}</p>
           )}
           {testResult !== null && (
-            <CodeBlock maxHeight="sm">{testResult}</CodeBlock>
+            <CodeBlock
+              language="json"
+              title="Resultado do dry-run"
+              description="Este JSON é a resposta simulada do teste. Ele mostra o que a automação faria com o payload informado, sem alterar os cards do quadro."
+              maxHeight="sm"
+            >
+              {testResult}
+            </CodeBlock>
           )}
           <div className="flex justify-end gap-2">
             <Button
@@ -1003,7 +1183,7 @@ export function BoardAutomationPanel({
               isLoading={busy}
               onClick={() => void runTest()}
             >
-              {busy ? "Testando…" : "Executar teste"}
+              Executar teste
             </Button>
           </div>
         </div>
@@ -1018,7 +1198,11 @@ export function BoardAutomationPanel({
         size="2xl"
       >
         <div className="space-y-3">
-          {executions.length === 0 ? (
+          {historyLoading ? (
+            <div className="space-y-3">
+              <SkeletonList itemClassName="h-14 w-full" />
+            </div>
+          ) : executions.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               Nenhuma execução registrada.
             </p>

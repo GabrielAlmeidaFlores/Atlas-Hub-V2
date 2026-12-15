@@ -27,6 +27,7 @@ export interface BoardAutomationRepository {
   ): Promise<void>;
   putExecution(execution: AutomationExecution): Promise<void>;
   listExecutions(automationId: string, limit: number, cursor?: string): Promise<AutomationExecutionPage>;
+  listExecutionsByCard(cardId: string, boardId: string, limit: number): Promise<AutomationExecutionPage>;
   incrementRateLimit(
     automationId: string,
     epochMinute: number,

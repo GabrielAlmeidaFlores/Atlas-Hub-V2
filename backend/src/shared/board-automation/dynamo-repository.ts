@@ -187,6 +187,25 @@ export class DynamoBoardAutomationRepository implements BoardAutomationRepositor
     return { items, ...(nextCursor !== undefined ? { nextCursor } : {}) };
   }
 
+  async listExecutionsByCard(
+    cardId: string,
+    boardId: string,
+    limit: number,
+  ): Promise<AutomationExecutionPage> {
+    const result = await db.send(new QueryCommand({
+      TableName: Tables.BOARD_AUTOMATION_EXECUTIONS,
+      IndexName: 'cardId-createdAt-index',
+      KeyConditionExpression: 'cardId = :cardId',
+      FilterExpression: 'boardId = :boardId',
+      ExpressionAttributeValues: { ':cardId': cardId, ':boardId': boardId },
+      ScanIndexForward: false,
+      Limit: Math.min(Math.max(limit, 1), 50),
+    }));
+    return {
+      items: (result.Items ?? []).map((item) => toExecution(item as Record<string, unknown>)),
+    };
+  }
+
   async incrementRateLimit(
     automationId: string,
     epochMinute: number,

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useToastStore } from "@/stores/toast";
 import { AuthShell } from "@/features/auth/auth-shell";
 import { api, getApiErrorMessage } from "@/services/api";
+import { Button } from "@/components/ui/button";
 
 function normalizeEmail(value: string): string {
   return value.trim().toLowerCase();
@@ -10,8 +11,13 @@ function normalizeEmail(value: string): string {
 
 export default function VerificarCodigoSenhaPage(): ReactNode {
   const [searchParams] = useSearchParams();
-  const stored = typeof sessionStorage !== "undefined" ? (sessionStorage.getItem("atlas.resetEmail") ?? "") : "";
-  const [email, setEmail] = useState(normalizeEmail(searchParams.get("email") ?? stored));
+  const stored =
+    typeof sessionStorage !== "undefined"
+      ? (sessionStorage.getItem("atlas.resetEmail") ?? "")
+      : "";
+  const [email, setEmail] = useState(
+    normalizeEmail(searchParams.get("email") ?? stored),
+  );
   const [code, setCode] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isResending, setIsResending] = useState(false);
@@ -24,23 +30,36 @@ export default function VerificarCodigoSenhaPage(): ReactNode {
     if (!username || code.length < 6) return;
     setIsLoading(true);
     try {
-      const res = await api.post<{ resetToken: string; needsProfile: boolean; tipo: string | null }>(
-        "/publico/auth/reset-validar",
-        { email: username, code },
-      );
+      const res = await api.post<{
+        resetToken: string;
+        needsProfile: boolean;
+        tipo: string | null;
+      }>("/publico/auth/reset-validar", { email: username, code });
       sessionStorage.setItem("atlas.resetEmail", username);
       sessionStorage.setItem("atlas.resetToken", res.resetToken);
-      sessionStorage.setItem("atlas.resetNeedsProfile", res.needsProfile ? "1" : "0");
+      sessionStorage.setItem(
+        "atlas.resetNeedsProfile",
+        res.needsProfile ? "1" : "0",
+      );
       if (res.tipo !== null) {
         sessionStorage.setItem("atlas.resetTipo", res.tipo);
       } else {
         sessionStorage.removeItem("atlas.resetTipo");
       }
       navigate("/redefinir-senha", {
-        state: { email: username, resetToken: res.resetToken, needsProfile: res.needsProfile, tipo: res.tipo },
+        state: {
+          email: username,
+          resetToken: res.resetToken,
+          needsProfile: res.needsProfile,
+          tipo: res.tipo,
+        },
       });
     } catch (err) {
-      addToast({ type: "error", title: "Não foi possível validar", description: getApiErrorMessage(err) });
+      addToast({
+        type: "error",
+        title: "Não foi possível validar",
+        description: getApiErrorMessage(err),
+      });
     } finally {
       setIsLoading(false);
     }
@@ -55,16 +74,27 @@ export default function VerificarCodigoSenhaPage(): ReactNode {
     setIsResending(true);
     try {
       await api.post("/publico/auth/reset-solicitar", { email: username });
-      addToast({ type: "success", title: "Novo código enviado", description: "Verifique sua caixa de entrada e o spam." });
+      addToast({
+        type: "success",
+        title: "Novo código enviado",
+        description: "Verifique sua caixa de entrada e o spam.",
+      });
     } catch (err) {
-      addToast({ type: "error", title: "Não foi possível reenviar", description: getApiErrorMessage(err) });
+      addToast({
+        type: "error",
+        title: "Não foi possível reenviar",
+        description: getApiErrorMessage(err),
+      });
     } finally {
       setIsResending(false);
     }
   }
 
   return (
-    <AuthShell title="Código de verificação" subtitle="Digite o código de 6 dígitos enviado para o seu e-mail.">
+    <AuthShell
+      title="Código de verificação"
+      subtitle="Digite o código de 6 dígitos enviado para o seu e-mail."
+    >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div className="form-group">
           <label className="form-label">E-mail</label>
@@ -88,10 +118,14 @@ export default function VerificarCodigoSenhaPage(): ReactNode {
             inputMode="numeric"
             autoComplete="one-time-code"
             value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            onChange={(e) =>
+              setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+            }
             required
           />
-          <p className="form-hint text-center">O código foi enviado por e-mail</p>
+          <p className="form-hint text-center">
+            O código foi enviado por e-mail
+          </p>
           <div className="mt-2 text-center">
             <button
               type="button"
@@ -103,19 +137,21 @@ export default function VerificarCodigoSenhaPage(): ReactNode {
             </button>
           </div>
         </div>
-        <button type="submit" disabled={isLoading || code.length < 6} className="btn btn-navy w-full">
-          {isLoading ? (
-            <>
-              <span className="h-4 w-4 animate-spin border-2 border-white/30 border-t-white" />
-              Validando...
-            </>
-          ) : (
-            "Continuar"
-          )}
-        </button>
+        <Button
+          type="submit"
+          variant="navy"
+          fullWidth
+          isLoading={isLoading}
+          disabled={code.length < 6}
+        >
+          Continuar
+        </Button>
       </form>
       <div className="mt-4 text-center">
-        <Link to="/esqueci-senha" className="inline-flex text-sm font-medium text-muted-foreground hover:text-navy">
+        <Link
+          to="/esqueci-senha"
+          className="inline-flex text-sm font-medium text-muted-foreground hover:text-navy"
+        >
           Voltar
         </Link>
       </div>

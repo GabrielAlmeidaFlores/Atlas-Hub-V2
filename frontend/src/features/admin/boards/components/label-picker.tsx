@@ -266,7 +266,7 @@ export function LabelPicker({
             fullWidth
             onClick={() => void createLabel()}
           >
-            {isCreating ? "Criando…" : "Criar e selecionar"}
+            Criar e selecionar
           </Button>
         </div>
       )}

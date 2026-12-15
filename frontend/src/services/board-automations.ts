@@ -69,6 +69,8 @@ export interface BoardAutomationUpdateInput {
 
 export interface AutomationExecution {
   readonly executionId: string;
+  readonly automationId?: string;
+  readonly automationName?: string;
   readonly status: "success" | "failed";
   readonly httpStatus: number;
   readonly actionType: BoardAutomationAction;
@@ -105,25 +107,68 @@ function base(boardId: string): string {
 
 export const boardAutomationsApi = {
   list: async (boardId: string): Promise<readonly BoardAutomation[]> => {
-    const response = await api.get<{ items: readonly BoardAutomation[] }>(base(boardId));
+    const response = await api.get<{ items: readonly BoardAutomation[] }>(
+      base(boardId),
+    );
     return response.items;
   },
-  create: async (boardId: string, input: BoardAutomationCreateInput): Promise<{ automation: BoardAutomation; token?: string }> =>
-    api.post<{ automation: BoardAutomation; token?: string }>(base(boardId), input),
-  update: async (boardId: string, automationId: string, input: BoardAutomationUpdateInput): Promise<BoardAutomation> => {
-    const response = await api.put<{ automation: BoardAutomation }>(`${base(boardId)}/${encodeURIComponent(automationId)}`, input);
+  create: async (
+    boardId: string,
+    input: BoardAutomationCreateInput,
+  ): Promise<{ automation: BoardAutomation; token?: string }> =>
+    api.post<{ automation: BoardAutomation; token?: string }>(
+      base(boardId),
+      input,
+    ),
+  update: async (
+    boardId: string,
+    automationId: string,
+    input: BoardAutomationUpdateInput,
+  ): Promise<BoardAutomation> => {
+    const response = await api.put<{ automation: BoardAutomation }>(
+      `${base(boardId)}/${encodeURIComponent(automationId)}`,
+      input,
+    );
     return response.automation;
   },
   remove: async (boardId: string, automationId: string): Promise<void> => {
     await api.delete(`${base(boardId)}/${encodeURIComponent(automationId)}`);
   },
-  rotateToken: async (boardId: string, automationId: string): Promise<{ automation: BoardAutomation; token?: string }> =>
-    api.post<{ automation: BoardAutomation; token?: string }>(`${base(boardId)}/${encodeURIComponent(automationId)}/rotate-token`, {}),
-  test: async (boardId: string, automationId: string, payload: Record<string, unknown>): Promise<AutomationTestResult> =>
-    api.post<AutomationTestResult>(`${base(boardId)}/${encodeURIComponent(automationId)}/test`, { payload }),
-  listExecutions: async (boardId: string, automationId: string, cursor?: string): Promise<AutomationExecutionPage> => {
+  rotateToken: async (
+    boardId: string,
+    automationId: string,
+  ): Promise<{ automation: BoardAutomation; token?: string }> =>
+    api.post<{ automation: BoardAutomation; token?: string }>(
+      `${base(boardId)}/${encodeURIComponent(automationId)}/rotate-token`,
+      {},
+    ),
+  test: async (
+    boardId: string,
+    automationId: string,
+    payload: Record<string, unknown>,
+  ): Promise<AutomationTestResult> =>
+    api.post<AutomationTestResult>(
+      `${base(boardId)}/${encodeURIComponent(automationId)}/test`,
+      { payload },
+    ),
+  listExecutions: async (
+    boardId: string,
+    automationId: string,
+    cursor?: string,
+  ): Promise<AutomationExecutionPage> => {
     const query = new URLSearchParams({ limit: "20" });
     if (cursor !== undefined) query.set("cursor", cursor);
-    return api.get<AutomationExecutionPage>(`${base(boardId)}/${encodeURIComponent(automationId)}/executions?${query.toString()}`);
+    return api.get<AutomationExecutionPage>(
+      `${base(boardId)}/${encodeURIComponent(automationId)}/executions?${query.toString()}`,
+    );
+  },
+  listCardExecutions: async (
+    boardId: string,
+    cardId: string,
+  ): Promise<AutomationExecutionPage> => {
+    const query = new URLSearchParams({ limit: "50" });
+    return api.get<AutomationExecutionPage>(
+      `/admin/boards/${encodeURIComponent(boardId)}/cards/${encodeURIComponent(cardId)}/automation-executions?${query.toString()}`,
+    );
   },
 };

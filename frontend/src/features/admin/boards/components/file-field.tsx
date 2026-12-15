@@ -1,5 +1,12 @@
-import { useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from "react";
-import { FileText, Loader2, Upload, X } from "lucide-react";
+import {
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type ReactNode,
+} from "react";
+import { FileText, Upload, X } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { api, getApiErrorMessage } from "@/services/api";
 import { uploadBoardFile } from "@/lib/upload";
 import type { BoardFieldValue, BoardFile } from "@/types";
@@ -17,16 +24,21 @@ interface FileFieldProps {
 const MAX_BYTES = 25 * 1024 * 1024;
 
 function isBoardFile(value: unknown): value is BoardFile {
-  return value !== null
-    && typeof value === "object"
-    && !Array.isArray(value)
-    && typeof (value as BoardFile).key === "string"
-    && typeof (value as BoardFile).name === "string"
-    && typeof (value as BoardFile).size === "number"
-    && typeof (value as BoardFile).contentType === "string";
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    typeof (value as BoardFile).key === "string" &&
+    typeof (value as BoardFile).name === "string" &&
+    typeof (value as BoardFile).size === "number" &&
+    typeof (value as BoardFile).contentType === "string"
+  );
 }
 
-function filesOf(value: BoardFieldValue | undefined, multiple: boolean): BoardFile[] {
+function filesOf(
+  value: BoardFieldValue | undefined,
+  multiple: boolean,
+): BoardFile[] {
   if (multiple) return Array.isArray(value) ? value.filter(isBoardFile) : [];
   return isBoardFile(value) ? [value] : [];
 }
@@ -52,7 +64,8 @@ export function FileField({
   const [error, setError] = useState<string | null>(null);
 
   async function upload(file: File): Promise<BoardFile> {
-    if (file.size > MAX_BYTES) throw new Error(`${file.name} excede o limite de 25 MB`);
+    if (file.size > MAX_BYTES)
+      throw new Error(`${file.name} excede o limite de 25 MB`);
     return uploadBoardFile(boardId, file);
   }
 
@@ -97,7 +110,10 @@ export function FileField({
 
   async function download(file: BoardFile): Promise<void> {
     try {
-      const response = await api.post<{ url: string }>("/admin/boards/files/download-url", { key: file.key });
+      const response = await api.post<{ url: string }>(
+        "/admin/boards/files/download-url",
+        { key: file.key },
+      );
       window.open(response.url, "_blank", "noopener,noreferrer");
     } catch (err) {
       setError(getApiErrorMessage(err));
@@ -115,25 +131,43 @@ export function FileField({
         type="button"
         className={cn(
           "flex w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-[8px] border-2 border-dashed bg-card px-4 py-5 text-center transition-colors",
-          invalid ? "border-status-danger" : "border-border hover:border-navy-200 hover:bg-muted/40",
+          invalid
+            ? "border-status-danger"
+            : "border-border hover:border-navy-200 hover:bg-muted/40",
           dragActive && "border-navy bg-navy-50/50",
           (disabled || uploading) && "cursor-not-allowed opacity-50",
         )}
         onClick={() => inputRef.current?.click()}
-        onDragEnter={(event) => { event.preventDefault(); if (!disabled && !uploading) setDragActive(true); }}
-        onDragOver={(event) => { event.preventDefault(); if (!disabled && !uploading) setDragActive(true); }}
+        onDragEnter={(event) => {
+          event.preventDefault();
+          if (!disabled && !uploading) setDragActive(true);
+        }}
+        onDragOver={(event) => {
+          event.preventDefault();
+          if (!disabled && !uploading) setDragActive(true);
+        }}
         onDragLeave={() => setDragActive(false)}
         onDrop={handleDrop}
         disabled={disabled || uploading}
-        aria-label={multiple ? "Selecionar arquivos ou arrastar" : "Selecionar arquivo ou arrastar"}
+        aria-label={
+          multiple
+            ? "Selecionar arquivos ou arrastar"
+            : "Selecionar arquivo ou arrastar"
+        }
       >
         <span className="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-muted-foreground">
-          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+          {uploading ? <Spinner size="sm" /> : <Upload className="h-4 w-4" />}
         </span>
         <span className="text-sm font-medium text-foreground">
-          {uploading ? "Enviando…" : multiple ? "Arraste arquivos ou clique para selecionar" : "Arraste um arquivo ou clique para selecionar"}
+          {uploading
+            ? "Enviando arquivos"
+            : multiple
+              ? "Arraste arquivos ou clique para selecionar"
+              : "Arraste um arquivo ou clique para selecionar"}
         </span>
-        <span className="text-[11px] text-muted-foreground">Até 25 MB por arquivo</span>
+        <span className="text-[11px] text-muted-foreground">
+          Até 25 MB por arquivo
+        </span>
       </button>
       <input
         ref={inputRef}
@@ -146,14 +180,28 @@ export function FileField({
       {files.length > 0 && (
         <ul className="space-y-1">
           {files.map((file) => (
-            <li key={file.key} className="flex items-center gap-2 rounded-[4px] border border-border bg-muted/30 px-2 py-1.5 text-xs">
+            <li
+              key={file.key}
+              className="flex items-center gap-2 rounded-[4px] border border-border bg-muted/30 px-2 py-1.5 text-xs"
+            >
               <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <button type="button" className="min-w-0 flex-1 truncate text-left hover:underline" onClick={() => void download(file)}>
+              <button
+                type="button"
+                className="min-w-0 flex-1 truncate text-left hover:underline"
+                onClick={() => void download(file)}
+              >
                 {file.name}
               </button>
-              <span className="shrink-0 text-[10px] text-muted-foreground">{formatBytes(file.size)}</span>
+              <span className="shrink-0 text-[10px] text-muted-foreground">
+                {formatBytes(file.size)}
+              </span>
               {!disabled && (
-                <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => remove(file)} aria-label={`Remover ${file.name}`}>
+                <button
+                  type="button"
+                  className="text-muted-foreground hover:text-foreground"
+                  onClick={() => remove(file)}
+                  aria-label={`Remover ${file.name}`}
+                >
                   <X className="h-3.5 w-3.5" />
                 </button>
               )}

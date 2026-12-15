@@ -66,14 +66,19 @@ export function Select({
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         className={cn(
-          "field flex w-full items-center justify-between gap-2 text-left outline-none",
+          "field flex w-full min-w-0 items-center justify-between gap-2 overflow-hidden text-left outline-none",
           "data-[placeholder]:text-muted-foreground",
           invalid && "field-error",
           SIZE_CLASS[size],
           className,
         )}
       >
-        <RadixSelect.Value placeholder={placeholder} />
+        <span className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-ellipsis">
+          <RadixSelect.Value
+            placeholder={placeholder}
+            className="block overflow-hidden whitespace-nowrap text-ellipsis"
+          />
+        </span>
         <RadixSelect.Icon asChild>
           <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
         </RadixSelect.Icon>
@@ -114,7 +119,9 @@ export function Select({
                 <RadixSelect.ItemIndicator className="flex w-4 shrink-0 items-center justify-center">
                   <Check className="h-3.5 w-3.5 text-navy" />
                 </RadixSelect.ItemIndicator>
-                <RadixSelect.ItemText>{option.label}</RadixSelect.ItemText>
+                <RadixSelect.ItemText className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-ellipsis">
+                  {option.label}
+                </RadixSelect.ItemText>
               </RadixSelect.Item>
             ))}
           </RadixSelect.Viewport>

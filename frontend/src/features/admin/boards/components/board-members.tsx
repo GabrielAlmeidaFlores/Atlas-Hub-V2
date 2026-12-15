@@ -5,6 +5,8 @@ import { getApiErrorMessage } from "@/services/api";
 import { useToastStore } from "@/stores/toast";
 import type { BoardMemberRole, BoardView } from "@/types";
 import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useDiscardGuard } from "@/components/ui/confirm-dialog/use-discard-guard";
@@ -28,10 +30,17 @@ const ROLE_OPTIONS = [
   { value: "read", label: "Leitura — apenas visualiza" },
 ] as const;
 
-export function BoardMembers({ open, board, onClose, onSaved }: BoardMembersProps): ReactNode {
+export function BoardMembers({
+  open,
+  board,
+  onClose,
+  onSaved,
+}: BoardMembersProps): ReactNode {
   const addToast = useToastStore((s) => s.addToast);
   const confirm = useConfirm();
-  const [candidates, setCandidates] = useState<readonly BoardMemberCandidate[]>([]);
+  const [candidates, setCandidates] = useState<readonly BoardMemberCandidate[]>(
+    [],
+  );
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<BoardMemberRole>("read");
   const [isLoading, setIsLoading] = useState(false);
@@ -50,7 +59,8 @@ export function BoardMembers({ open, board, onClose, onSaved }: BoardMembersProp
     if (!open) return;
     setIsLoading(true);
     setError(null);
-    void boardsApi.listMemberCandidates(board.board.boardId)
+    void boardsApi
+      .listMemberCandidates(board.board.boardId)
       .then(setCandidates)
       .catch((err: unknown) => setError(getApiErrorMessage(err)))
       .finally(() => setIsLoading(false));
@@ -58,10 +68,11 @@ export function BoardMembers({ open, board, onClose, onSaved }: BoardMembersProp
 
   const members = board.board.members ?? [];
   const ownerEmail = board.board.createdByEmail ?? "";
-  const available = candidates.filter((candidate) => (
-    candidate.email !== ownerEmail
-    && !members.some((member) => member.email === candidate.email)
-  ));
+  const available = candidates.filter(
+    (candidate) =>
+      candidate.email !== ownerEmail &&
+      !members.some((member) => member.email === candidate.email),
+  );
 
   async function handleAdd(): Promise<void> {
     if (email.length === 0) {
@@ -104,50 +115,96 @@ export function BoardMembers({ open, board, onClose, onSaved }: BoardMembersProp
   }
 
   return (
-    <Modal open={open} onOpenChange={(next) => { if (!next) void requestClose(); }} title="Participantes do quadro" description={board.board.name} className="max-w-4xl">
+    <Modal
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) void requestClose();
+      }}
+      title="Participantes do quadro"
+      description={board.board.name}
+      className="max-w-4xl"
+    >
       <div className="space-y-5">
         <div className="rounded-[8px] border border-border bg-muted/20 p-4">
-          <p className="mb-1 flex items-center gap-2 text-sm font-semibold text-foreground"><Users className="h-4 w-4" /> Quem tem acesso</p>
-          <p className="mb-3 text-xs text-muted-foreground">O criador e as pessoas adicionadas abaixo podem abrir este quadro.</p>
+          <p className="mb-1 flex items-center gap-2 text-sm font-semibold text-foreground">
+            <Users className="h-4 w-4" /> Quem tem acesso
+          </p>
+          <p className="mb-3 text-xs text-muted-foreground">
+            O criador e as pessoas adicionadas abaixo podem abrir este quadro.
+          </p>
           <ul className="space-y-2">
             <li className="flex items-center justify-between gap-3 rounded-[6px] border border-border bg-card px-3 py-2">
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-foreground">{ownerEmail.length > 0 ? ownerEmail : "Criador do quadro"}</p>
+                <p className="truncate text-sm font-medium text-foreground">
+                  {ownerEmail.length > 0 ? ownerEmail : "Criador do quadro"}
+                </p>
                 <p className="text-[11px] text-muted-foreground">Criador</p>
               </div>
-              <span className="shrink-0 rounded-full bg-navy-50 px-2 py-0.5 text-[10px] font-semibold text-navy">Admin</span>
+              <span className="shrink-0 rounded-full bg-navy-50 px-2 py-0.5 text-[10px] font-semibold text-navy">
+                Admin
+              </span>
             </li>
             {members.map((member) => (
-              <li key={member.email} className="flex items-center justify-between gap-3 rounded-[6px] border border-border bg-card px-3 py-2">
+              <li
+                key={member.email}
+                className="flex items-center justify-between gap-3 rounded-[6px] border border-border bg-card px-3 py-2"
+              >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-foreground">{member.name !== "" ? member.name : member.email}</p>
-                  <p className="truncate text-[11px] text-muted-foreground">{member.email}</p>
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {member.name !== "" ? member.name : member.email}
+                  </p>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {member.email}
+                  </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-foreground">{ROLE_LABELS[member.role]}</span>
-                  <button type="button" className="btn btn-ghost btn-sm text-status-danger" onClick={() => void handleRemove(member.email)} disabled={isSaving}>
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-foreground">
+                    {ROLE_LABELS[member.role]}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm text-status-danger"
+                    onClick={() => void handleRemove(member.email)}
+                    disabled={isSaving}
+                  >
                     Remover
                   </button>
                 </div>
               </li>
             ))}
             {members.length === 0 && (
-              <li className="px-1 text-xs text-muted-foreground">Nenhum participante adicionado além do criador.</li>
+              <li className="px-1 text-xs text-muted-foreground">
+                Nenhum participante adicionado além do criador.
+              </li>
             )}
           </ul>
         </div>
 
         <div className="space-y-3 border-t border-border pt-4">
-          <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><UserPlus className="h-4 w-4" /> Adicionar participante</p>
+          <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <UserPlus className="h-4 w-4" /> Adicionar participante
+          </p>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <div className="form-group">
-              <label className="form-label">Usuário</label>
+              <label className="form-label flex items-center gap-2">
+                Usuário
+                {isLoading && <Spinner size="sm" />}
+              </label>
               <Select
                 value={email}
-                onValueChange={(value) => { setEmail(value); setError(null); }}
+                onValueChange={(value) => {
+                  setEmail(value);
+                  setError(null);
+                }}
                 options={[
-                  { value: "", label: isLoading ? "Carregando usuários…" : "Selecione um usuário" },
-                  ...available.map((candidate) => ({ value: candidate.email, label: `${candidate.nome} — ${candidate.email}` })),
+                  {
+                    value: "",
+                    label: "Selecione um usuário",
+                  },
+                  ...available.map((candidate) => ({
+                    value: candidate.email,
+                    label: `${candidate.nome} — ${candidate.email}`,
+                  })),
                 ]}
                 disabled={isLoading || isSaving}
                 ariaLabel="Usuário"
@@ -158,21 +215,39 @@ export function BoardMembers({ open, board, onClose, onSaved }: BoardMembersProp
               <Select
                 value={role}
                 onValueChange={(value) => setRole(value as BoardMemberRole)}
-                options={ROLE_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+                options={ROLE_OPTIONS.map((option) => ({
+                  value: option.value,
+                  label: option.label,
+                }))}
                 disabled={isSaving}
                 ariaLabel="Permissão"
               />
             </div>
           </div>
           {available.length === 0 && !isLoading && (
-            <p className="text-xs text-muted-foreground">Todos os usuários disponíveis já participam do quadro.</p>
+            <p className="text-xs text-muted-foreground">
+              Todos os usuários disponíveis já participam do quadro.
+            </p>
           )}
-          {error !== null && <p className="text-xs text-status-danger">{error}</p>}
+          {error !== null && (
+            <p className="text-xs text-status-danger">{error}</p>
+          )}
           <div className="flex justify-end gap-2">
-            <button type="button" className="btn btn-secondary rounded-[8px]" onClick={() => void requestClose()} disabled={isSaving}>Fechar</button>
-            <button type="button" className="btn btn-primary rounded-[8px]" onClick={() => void handleAdd()} disabled={isSaving || email.length === 0}>
-              {isSaving ? "Adicionando…" : "Adicionar"}
-            </button>
+            <Button
+              variant="secondary"
+              onClick={() => void requestClose()}
+              disabled={isSaving}
+            >
+              Fechar
+            </Button>
+            <Button
+              variant="primary"
+              isLoading={isSaving}
+              onClick={() => void handleAdd()}
+              disabled={email.length === 0}
+            >
+              Adicionar
+            </Button>
           </div>
         </div>
       </div>

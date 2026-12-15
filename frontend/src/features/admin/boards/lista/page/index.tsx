@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonPage } from "@/components/ui/skeleton";
 import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
 import { useDiscardGuard } from "@/components/ui/confirm-dialog/use-discard-guard";
 import { formatDate } from "@/lib/utils";
 import { BOARD_ICON_OPTIONS, BoardIconGlyph } from "../../icon";
@@ -23,8 +24,15 @@ export default function AdminBoardsListaPage(): ReactNode {
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [form, setForm] = useState({ name: "", description: "", icon: "layout-grid" as BoardIcon });
-  const formDirty = form.name.length > 0 || form.description.length > 0 || form.icon !== "layout-grid";
+  const [form, setForm] = useState({
+    name: "",
+    description: "",
+    icon: "layout-grid" as BoardIcon,
+  });
+  const formDirty =
+    form.name.length > 0 ||
+    form.description.length > 0 ||
+    form.icon !== "layout-grid";
   const closeCreate = (): void => {
     setShowCreate(false);
     setForm({ name: "", description: "", icon: "layout-grid" });
@@ -49,82 +57,139 @@ export default function AdminBoardsListaPage(): ReactNode {
       const view = await boardsApi.create({
         name: form.name,
         icon: form.icon,
-        ...(form.description.trim().length > 0 ? { description: form.description } : {}),
+        ...(form.description.trim().length > 0
+          ? { description: form.description }
+          : {}),
       });
       setShowCreate(false);
       setForm({ name: "", description: "", icon: "layout-grid" });
       addToast({ type: "success", title: "Quadro criado" });
       navigate(`/admin/boards/${view.board.boardId}`);
     } catch (error) {
-      addToast({ type: "error", title: "Não foi possível criar o quadro", description: getApiErrorMessage(error) });
+      addToast({
+        type: "error",
+        title: "Não foi possível criar o quadro",
+        description: getApiErrorMessage(error),
+      });
     } finally {
       setIsSaving(false);
     }
   }
 
-  if (isLoading) return <SkeletonPage cards={{ count: 6, className: "min-h-[199px] sm:grid-cols-2 xl:grid-cols-3", lines: 3 }} />;
+  if (isLoading)
+    return (
+      <SkeletonPage
+        cards={{
+          count: 6,
+          className: "min-h-[199px] sm:grid-cols-2 xl:grid-cols-3",
+          lines: 3,
+        }}
+      />
+    );
 
   return (
     <div className="animate-in">
       <PageHeader
         title="Quadros"
         description="Organize leads e processos em quadros livres."
-        {...(user === null || user.perfil === "ADMIN_MASTER" ? {
-          action: (
-            <button type="button" className="btn btn-primary btn-sm rounded-[8px]" onClick={() => setShowCreate(true)}>
-              <Plus className="h-4 w-4" /> Novo quadro
-            </button>
-          ),
-        } : {})}
+        {...(user === null || user.perfil === "ADMIN_MASTER"
+          ? {
+              action: (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm rounded-[8px]"
+                  onClick={() => setShowCreate(true)}
+                >
+                  <Plus className="h-4 w-4" /> Novo quadro
+                </button>
+              ),
+            }
+          : {})}
       />
 
       <div className="page-content">
         {error !== null ? (
           <p className="text-sm text-status-danger">{error}</p>
         ) : boards.length === 0 ? (
-          <EmptyState icon={LayoutGrid} title="Nenhum quadro ainda" description="Crie seu primeiro quadro para começar." />
+          <EmptyState
+            icon={LayoutGrid}
+            title="Nenhum quadro ainda"
+            description="Crie seu primeiro quadro para começar."
+          />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {boards.map((board) => (
-              <Link key={board.boardId} to={`/admin/boards/${board.boardId}`} className="card card-hover block p-5">
+              <Link
+                key={board.boardId}
+                to={`/admin/boards/${board.boardId}`}
+                className="card card-hover block p-5"
+              >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-navy-100 text-navy">
                     <BoardIconGlyph icon={board.icon} />
                   </div>
                   <ArrowRight className="h-4 w-4 text-muted-foreground" />
                 </div>
-                <h2 className="mt-4 font-semibold text-foreground">{board.name}</h2>
-                {board.description !== undefined && board.description.length > 0 && (
-                  <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{board.description}</p>
-                )}
-                <p className="mt-4 text-xs text-muted-foreground">Atualizado em {formatDate(board.updatedAt)}</p>
+                <h2 className="mt-4 font-semibold text-foreground">
+                  {board.name}
+                </h2>
+                {board.description !== undefined &&
+                  board.description.length > 0 && (
+                    <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+                      {board.description}
+                    </p>
+                  )}
+                <p className="mt-4 text-xs text-muted-foreground">
+                  Atualizado em {formatDate(board.updatedAt)}
+                </p>
               </Link>
             ))}
           </div>
         )}
       </div>
 
-      <Modal open={showCreate} onOpenChange={(next) => { if (!next) void requestClose(); }} title="Novo quadro" description="Cada quadro tem colunas, labels e templates próprios.">
-        <form onSubmit={(event) => void handleCreate(event)} className="space-y-4">
+      <Modal
+        open={showCreate}
+        onOpenChange={(next) => {
+          if (!next) void requestClose();
+        }}
+        title="Novo quadro"
+        description="Cada quadro tem colunas, labels e templates próprios."
+      >
+        <form
+          onSubmit={(event) => void handleCreate(event)}
+          className="space-y-4"
+        >
           <div>
-            <label className="label" htmlFor="board-name">Nome</label>
+            <label className="label" htmlFor="board-name">
+              Nome
+            </label>
             <input
               id="board-name"
               className="input-base"
               value={form.name}
-              onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
+              onChange={(event) =>
+                setForm((prev) => ({ ...prev, name: event.target.value }))
+              }
               maxLength={80}
               required
               autoFocus
             />
           </div>
           <div>
-            <label className="label" htmlFor="board-description">Descrição</label>
+            <label className="label" htmlFor="board-description">
+              Descrição
+            </label>
             <textarea
               id="board-description"
               className="input-base min-h-[90px]"
               value={form.description}
-              onChange={(event) => setForm((prev) => ({ ...prev, description: event.target.value }))}
+              onChange={(event) =>
+                setForm((prev) => ({
+                  ...prev,
+                  description: event.target.value,
+                }))
+              }
               maxLength={300}
             />
           </div>
@@ -151,8 +216,12 @@ export default function AdminBoardsListaPage(): ReactNode {
             </div>
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" className="btn btn-secondary rounded-[8px]" onClick={() => void requestClose()}>Cancelar</button>
-            <button type="submit" className="btn btn-primary rounded-[8px]" disabled={isSaving}>{isSaving ? "Criando…" : "Criar quadro"}</button>
+            <Button variant="secondary" onClick={() => void requestClose()}>
+              Cancelar
+            </Button>
+            <Button type="submit" variant="primary" isLoading={isSaving}>
+              Criar quadro
+            </Button>
           </div>
         </form>
       </Modal>

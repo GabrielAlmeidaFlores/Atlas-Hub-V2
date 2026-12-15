@@ -135,6 +135,7 @@ function routeKey(event: APIGatewayProxyEvent): string {
     if (rest[1] === 'reorder') return `${method} ${base}/cards/reorder`;
     if (rest[1] === 'move-batch') return `${method} ${base}/cards/move-batch`;
     if (rest[2] === 'move') return `${method} ${base}/cards/{cardId}/move`;
+    if (rest[2] === 'automation-executions') return `${method} ${base}/cards/{cardId}/automation-executions`;
     if (rest[2] === 'permanent') return `${method} ${base}/cards/{cardId}/permanent`;
     if (rest[2] === 'integration-deliveries') return `${method} ${base}/cards/{cardId}/integration-deliveries`;
     return `${method} ${base}/cards/{cardId}`;
@@ -538,6 +539,13 @@ export function createAdminBoardsHandler(
             email,
           );
           return ok(event, { card });
+        }
+        case 'GET /admin/boards/{boardId}/cards/{cardId}/automation-executions': {
+          const page = await automationService().listCardExecutions(
+            param(event, 'boardId'),
+            param(event, 'cardId'),
+          );
+          return ok(event, page);
         }
         case 'DELETE /admin/boards/{boardId}/cards/{cardId}/permanent': {
           const card = await service.deleteCardPermanent(param(event, 'boardId'), param(event, 'cardId'), userId, email);

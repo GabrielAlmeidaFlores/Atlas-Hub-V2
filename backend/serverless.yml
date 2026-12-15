@@ -1978,11 +1978,24 @@ resources:
             AttributeType: S
           - AttributeName: sk
             AttributeType: S
+          - AttributeName: cardId
+            AttributeType: S
+          - AttributeName: createdAt
+            AttributeType: S
         KeySchema:
           - AttributeName: automationId
             KeyType: HASH
           - AttributeName: sk
             KeyType: RANGE
+        GlobalSecondaryIndexes:
+          - IndexName: cardId-createdAt-index
+            KeySchema:
+              - AttributeName: cardId
+                KeyType: HASH
+              - AttributeName: createdAt
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
         TimeToLiveSpecification:
           Enabled: true
           AttributeName: expiresAt
@@ -2036,6 +2049,7 @@ resources:
                     - !GetAtt AtlasBoardAutomationsTable.Arn
                     - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoardAutomations-${self:provider.stage}/index/*'
                     - !GetAtt AtlasBoardAutomationExecutionsTable.Arn
+                    - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/AtlasBoardAutomationExecutions-${self:provider.stage}/index/*'
                 - Effect: Allow
                   Action: [s3:PutObject, s3:GetObject]
                   Resource: !Sub 'arn:aws:s3:::atlas-hub-documents-${self:provider.stage}/boards/*'
