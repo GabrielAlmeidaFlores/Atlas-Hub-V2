@@ -86,6 +86,30 @@ function allowedTarget(actionType: string, target: string): boolean {
   return allowed.some((item) => (item.endsWith('.') ? target.startsWith(item) && target.length > item.length : item === target));
 }
 
+const ACTION_CONFIG_COLUMN_SCHEMA = z.string().uuid();
+
+export function validateAutomationActionConfig(
+  actionType: string,
+  actionConfig: Readonly<Record<string, unknown>>,
+): void {
+  const hasFromColumnId = Object.prototype.hasOwnProperty.call(actionConfig, 'fromColumnId');
+  const isFromColumnIdPresent = hasFromColumnId && actionConfig['fromColumnId'] !== undefined;
+  if (!isFromColumnIdPresent) return;
+  const errors: { field: string; message: string }[] = [];
+  if (actionType !== 'card.move') {
+    errors.push({
+      field: 'actionConfig.fromColumnId',
+      message: 'fromColumnId só é permitido para card.move',
+    });
+  } else {
+    const parsed = ACTION_CONFIG_COLUMN_SCHEMA.safeParse(actionConfig['fromColumnId']);
+    if (!parsed.success) {
+      errors.push({ field: 'actionConfig.fromColumnId', message: 'Coluna de origem inválida' });
+    }
+  }
+  if (errors.length > 0) throw new ValidationError(errors);
+}
+
 export function validateAutomationMapping(
   actionType: string,
   mapping: readonly AutomationMappingRule[],

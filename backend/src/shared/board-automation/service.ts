@@ -8,7 +8,7 @@ import { cardCreateSchema, cardMoveSchema, cardUpdateSchema } from '../board/val
 import { createLogger } from '../core/logger.js';
 import { ValidationError, validate } from '../http/validators.js';
 import { AutomationError, AutomationNotFoundError } from './errors.js';
-import { validateAutomationMapping } from './validation.js';
+import { validateAutomationActionConfig, validateAutomationMapping } from './validation.js';
 import {
   buildRequestHash,
   normalizeIdempotencyKey,
@@ -35,7 +35,28 @@ const TTL_SECONDS = 30 * 24 * 60 * 60;
 const RATE_TTL_SECONDS = 120;
 const AUTOMATION_USER_PREFIX = 'automation:';
 const CARD_ID_SCHEMA = z.string().uuid();
+const FROM_COLUMN_FIELD = 'fromColumnId';
 const log = createLogger('boardAutomation');
+
+interface MoveSourceState {
+  readonly skipped: boolean;
+  readonly reason?: 'SOURCE_COLUMN_MISMATCH' | 'SOURCE_COLUMN_UNAVAILABLE';
+  readonly currentColumnId?: string;
+  readonly expectedSourceColumnId?: string;
+  readonly message?: string;
+}
+
+function readFromColumnId(actionConfig: Readonly<Record<string, unknown>>): string | undefined {
+  const value = actionConfig[FROM_COLUMN_FIELD];
+  const isString = typeof value === 'string' && value.length > 0;
+  return isString ? value : undefined;
+}
+
+function sourceColumnError(): ValidationError {
+  return new ValidationError([
+    { field: `actionConfig.${FROM_COLUMN_FIELD}`, message: 'Coluna de origem inválida' },
+  ]);
+}
 
 function clearDescription(automation: BoardAutomation): BoardAutomation {
   const record: Record<string, unknown> = { ...automation };
@@ -140,12 +161,29 @@ export class BoardAutomationService {
     return automation;
   }
 
+  private async validateActionConfigForBoard(
+    boardId: string,
+    actionType: string,
+    actionConfig: Readonly<Record<string, unknown>>,
+  ): Promise<void> {
+    validateAutomationActionConfig(actionType, actionConfig);
+    const fromColumnId = readFromColumnId(actionConfig);
+    const hasFromColumnId = fromColumnId !== undefined;
+    if (!hasFromColumnId) return;
+    const view = await this.boards.getBoard(boardId);
+    const column = view.columns.find((item) => item.columnId === fromColumnId && item.archivedAt === undefined);
+    const isColumnMissing = column === undefined;
+    if (isColumnMissing) throw sourceColumnError();
+  }
+
   async create(
     boardId: string,
     input: BoardAutomationCreateInput,
     actor: { readonly userId: string; readonly email: string },
   ): Promise<AutomationMutationResult> {
     validateAutomationMapping(input.actionType, input.mapping);
+    const actionConfig = input.actionConfig ?? {};
+    await this.validateActionConfigForBoard(boardId, input.actionType, actionConfig);
     const timestamp = new Date(this.now()).toISOString();
     const token = generateToken();
     const automation: BoardAutomation = {
@@ -155,7 +193,7 @@ export class BoardAutomationService {
       ...(input.description !== undefined && input.description.length > 0 ? { description: input.description } : {}),
       enabled: input.enabled ?? true,
       actionType: input.actionType,
-      actionConfig: input.actionConfig ?? {},
+      actionConfig,
       mapping: input.mapping,
       idempotencyConfig: input.idempotencyConfig,
       rateLimitPerMinute: input.rateLimitPerMinute ?? DEFAULT_RATE_LIMIT,
@@ -179,7 +217,9 @@ export class BoardAutomationService {
     const current = await this.getForBoard(boardId, automationId);
     const nextAction = input.actionType ?? current.actionType;
     const nextMapping = input.mapping ?? current.mapping;
+    const nextActionConfig = input.actionConfig ?? current.actionConfig;
     validateAutomationMapping(nextAction, nextMapping);
+    await this.validateActionConfigForBoard(boardId, nextAction, nextActionConfig);
     const timestamp = new Date(this.now()).toISOString();
     const isDescriptionCleared = input.description === null || input.description === '';
     const base = isDescriptionCleared ? clearDescription(current) : current;
@@ -239,14 +279,59 @@ export class BoardAutomationService {
     const nowIso = new Date(this.now()).toISOString();
     const mapped = resolveMapping(automation.mapping, payload, nowIso);
     const preview = await this.previewAction(automation, mapped, undefined);
-    return { valid: true, action: automation.actionType, ...(preview.cardId !== undefined ? { cardId: preview.cardId } : {}), ...(preview.columnId !== undefined ? { columnId: preview.columnId } : {}), changesPreview: preview.changes };
+    return {
+      valid: true,
+      action: automation.actionType,
+      ...(preview.cardId !== undefined ? { cardId: preview.cardId } : {}),
+      ...(preview.columnId !== undefined ? { columnId: preview.columnId } : {}),
+      ...(preview.skipped === true ? { skipped: true, reason: preview.reason } : {}),
+      ...(preview.currentColumnId !== undefined ? { currentColumnId: preview.currentColumnId } : {}),
+      ...(preview.expectedSourceColumnId !== undefined ? { expectedSourceColumnId: preview.expectedSourceColumnId } : {}),
+      changesPreview: preview.changes,
+    };
+  }
+
+  private async resolveMoveSourceState(
+    automation: BoardAutomation,
+    cardId: string,
+  ): Promise<MoveSourceState> {
+    const fromColumnId = readFromColumnId(automation.actionConfig);
+    const hasFromColumnId = fromColumnId !== undefined;
+    if (!hasFromColumnId) return { skipped: false };
+    const view = await this.boards.getBoard(automation.boardId);
+    const card = view.cards.find((item) => item.cardId === cardId && item.archivedAt === undefined && item.removedAt === undefined);
+    const isCardMissing = card === undefined;
+    if (isCardMissing) return { skipped: false };
+    const expectedColumn = view.columns.find((item) => item.columnId === fromColumnId && item.archivedAt === undefined);
+    const isExpectedColumnMissing = expectedColumn === undefined;
+    if (isExpectedColumnMissing) {
+      return {
+        skipped: true,
+        reason: 'SOURCE_COLUMN_UNAVAILABLE',
+        currentColumnId: card.columnId,
+        expectedSourceColumnId: fromColumnId,
+        message: 'Movimento ignorado: coluna de origem não está disponível',
+      };
+    }
+    const isDifferentColumn = card.columnId !== fromColumnId;
+    if (isDifferentColumn) {
+      const currentName = view.columns.find((item) => item.columnId === card.columnId)?.name ?? card.columnId;
+      return {
+        skipped: true,
+        reason: 'SOURCE_COLUMN_MISMATCH',
+        currentColumnId: card.columnId,
+        expectedSourceColumnId: fromColumnId,
+        message: `Movimento ignorado: card está em “${currentName}”, não em “${expectedColumn.name}”`,
+      };
+    }
+    return { skipped: false };
   }
 
   private async previewAction(
     automation: BoardAutomation,
     mapped: Record<string, unknown>,
     operationCardId: string | undefined,
-  ): Promise<{ readonly action: 'create' | 'update' | 'move' | 'archive'; readonly cardId?: string; readonly columnId?: string; readonly changes: readonly string[] }> {
+  ): Promise<{ readonly action: 'create' | 'update' | 'move' | 'archive'; readonly cardId?: string; readonly columnId?: string; readonly changes: readonly string[]; readonly skipped?: boolean | undefined; readonly reason?: string | undefined; readonly currentColumnId?: string | undefined; readonly expectedSourceColumnId?: string | undefined }> {
     if (automation.actionType === 'card.create') {
       const input = validate(cardCreateSchema, pickCreateInput(mapped));
       return this.boards.previewCardCreate(automation.boardId, input);
@@ -260,7 +345,19 @@ export class BoardAutomationService {
       const cardId = validate(CARD_ID_SCHEMA, mapped['cardId']);
       const position = await this.resolveMovePosition(automation.boardId, cardId, mapped);
       const input = validate(cardMoveSchema, { columnId: mapped['columnId'], position });
-      return this.boards.previewCardMove(automation.boardId, cardId, input);
+      const preview = await this.boards.previewCardMove(automation.boardId, cardId, input);
+      const sourceState = await this.resolveMoveSourceState(automation, cardId);
+      if (sourceState.skipped) {
+        return {
+          ...preview,
+          skipped: true,
+          reason: sourceState.reason,
+          currentColumnId: sourceState.currentColumnId,
+          expectedSourceColumnId: sourceState.expectedSourceColumnId,
+          changes: [sourceState.message ?? 'Movimento ignorado'],
+        };
+      }
+      return preview;
     }
     if (automation.actionType === 'card.archive') {
       const cardId = validate(CARD_ID_SCHEMA, mapped['cardId']);
@@ -322,10 +419,41 @@ export class BoardAutomationService {
     }
     if (automation.actionType === 'card.move') {
       const cardId = validate(CARD_ID_SCHEMA, mapped['cardId']);
+      const sourceState = await this.resolveMoveSourceState(automation, cardId);
+      if (sourceState.skipped) {
+        return {
+          operation: 'skipped',
+          cardId,
+          result: {
+            skipped: true,
+            reason: sourceState.reason,
+            currentColumnId: sourceState.currentColumnId,
+            expectedSourceColumnId: sourceState.expectedSourceColumnId,
+          },
+        };
+      }
       const position = await this.resolveMovePosition(automation.boardId, cardId, mapped);
       const input = validate(cardMoveSchema, { columnId: mapped['columnId'], position });
-      const card = await this.boards.moveCard(automation.boardId, cardId, input, userId, '', actor);
-      return { operation: 'moved', cardId: card.cardId, result: { columnId: card.columnId, position: card.position } };
+      const expectedColumnId = readFromColumnId(automation.actionConfig);
+      try {
+        const card = await this.boards.moveCard(automation.boardId, cardId, input, userId, '', actor, expectedColumnId);
+        return { operation: 'moved', cardId: card.cardId, result: { columnId: card.columnId, position: card.position } };
+      } catch (error) {
+        const isConflict = error instanceof BoardConflictError && expectedColumnId !== undefined;
+        if (!isConflict) throw error;
+        const retryState = await this.resolveMoveSourceState(automation, cardId);
+        if (!retryState.skipped) throw error;
+        return {
+          operation: 'skipped',
+          cardId,
+          result: {
+            skipped: true,
+            reason: retryState.reason,
+            currentColumnId: retryState.currentColumnId,
+            expectedSourceColumnId: retryState.expectedSourceColumnId,
+          },
+        };
+      }
     }
     if (automation.actionType === 'card.archive') {
       const cardId = validate(CARD_ID_SCHEMA, mapped['cardId']);

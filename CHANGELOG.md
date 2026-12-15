@@ -12,6 +12,19 @@ Este arquivo contém apenas o resumo e os metadados de cada entrega. Decisões t
 - Commits ainda não publicados devem ser indicados como `pendente`.
 - A descrição deve caber em poucos parágrafos e explicar apenas o resultado entregue ou planejado.
 
+## [Não lançado] — Filtro de coluna de origem em `card.move`
+
+- **Status:** implementado no working tree; pendente de commit e deploy.
+- **Data do plano:** 2026-12-15.
+- **Branch:** `master`/`develop` (prevista).
+- **Commits:** pendente.
+- **Autor:** Gabriel Almeida Flores.
+- **Plano completo:** [docs/implementation-plan/2026-12-15-automacao-card-move-coluna-origem.md](docs/implementation-plan/2026-12-15-automacao-card-move-coluna-origem.md)
+
+### Resumo
+
+Adiciona `actionConfig.fromColumnId` opcional à ação `card.move` para que a automação só mova cards que estejam na coluna de origem configurada. Cards fora da origem retornam HTTP 200 com `operation: "skipped"` (`SOURCE_COLUMN_MISMATCH`/`SOURCE_COLUMN_UNAVAILABLE`) sem retry. A checagem de coluna no movimento usa transação condicional para evitar movimentos indevidos em concorrência; automações sem `fromColumnId` mantêm o comportamento anterior. Inclui campo na UI de automações, testes e documentação de API/runbook.
+
 ## [Não lançado] — Automação com endpoints dinâmicos em boards
 
 - **Status:** implementado no working tree; pendente de revisão, commit e deploy.

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { BoardConflictError } from '../board/errors.js';
 import { BoardService } from '../board/service.js';
 import { MemoryBoardRepository } from '../board/testing/memory-repository.js';
+import { ValidationError } from '../http/validators.js';
 import { MemoryBoardAutomationRepository } from './testing/memory-repository.js';
 import { BoardAutomationService } from './service.js';
 import { AutomationError } from './errors.js';
@@ -13,16 +15,18 @@ async function setup(): Promise<{
   readonly boardService: BoardService;
   readonly service: BoardAutomationService;
   readonly repository: MemoryBoardAutomationRepository;
+  readonly boardRepository: MemoryBoardRepository;
   readonly boardId: string;
   readonly columnId: string;
 }> {
-  const boardService = new BoardService(new MemoryBoardRepository());
+  const boardRepository = new MemoryBoardRepository();
+  const boardService = new BoardService(boardRepository);
   const view = await boardService.createBoard({ name: 'Leads' }, 'admin-1');
   const columnId = view.columns[0]?.columnId;
   assert.ok(columnId !== undefined);
   const repository = new MemoryBoardAutomationRepository();
   const service = new BoardAutomationService(repository, boardService, { now: () => NOW });
-  return { boardService, service, repository, boardId: view.board.boardId, columnId };
+  return { boardService, service, repository, boardRepository, boardId: view.board.boardId, columnId };
 }
 
 function createInput(columnId: string, overrides: Partial<BoardAutomationCreateInput> = {}): BoardAutomationCreateInput {
@@ -150,6 +154,103 @@ test('card.move uses columnId and cardId mappings', async () => {
   assert.equal(result.operation, 'moved');
   const board = await boardService.getBoard(boardId);
   assert.equal(board.cards.find((item) => item.cardId === card.cardId)?.columnId, targetColumnId);
+});
+
+test('card.move with fromColumnId moves only cards in source column and returns skipped otherwise', async () => {
+  const { boardService, service, boardId, columnId } = await setup();
+  const view = await boardService.getBoard(boardId);
+  const targetColumnId = view.columns[1]?.columnId;
+  assert.ok(targetColumnId !== undefined);
+  const created = await service.create(boardId, createInput(columnId, {
+    name: 'Mover de qualificação',
+    actionType: 'card.move',
+    actionConfig: { fromColumnId: columnId },
+    mapping: [
+      { target: 'cardId', source: 'body', path: 'cardId' },
+      { target: 'columnId', source: 'fixed', value: targetColumnId },
+    ],
+  }), { userId: 'admin-1', email: 'admin1@atlashub.com' });
+  const inSource = await boardService.createCard(boardId, { columnId, title: 'Na origem' }, 'admin-1');
+  const inTarget = await boardService.createCard(boardId, { columnId: targetColumnId, title: 'Fora da origem' }, 'admin-1');
+  const moved = await service.execute({
+    automationId: created.automation.automationId,
+    payload: { cardId: inSource.cardId },
+    idempotencyKey: 'move-source-1',
+  });
+  assert.equal(moved.operation, 'moved');
+  const skipped = await service.execute({
+    automationId: created.automation.automationId,
+    payload: { cardId: inTarget.cardId },
+    idempotencyKey: 'move-source-2',
+  });
+  assert.equal(skipped.operation, 'skipped');
+  assert.equal(skipped.result?.['reason'], 'SOURCE_COLUMN_MISMATCH');
+  const board = await boardService.getBoard(boardId);
+  assert.equal(board.cards.find((item) => item.cardId === inSource.cardId)?.columnId, targetColumnId);
+  assert.equal(board.cards.find((item) => item.cardId === inTarget.cardId)?.columnId, targetColumnId);
+  const dryRun = await service.testDryRun(boardId, created.automation.automationId, { cardId: inTarget.cardId });
+  assert.equal(dryRun['skipped'], true);
+  assert.equal(dryRun['reason'], 'SOURCE_COLUMN_MISMATCH');
+});
+
+test('card.move rejects invalid source config and action changes with residual fromColumnId', async () => {
+  const { boardService, service, boardId, columnId } = await setup();
+  const view = await boardService.getBoard(boardId);
+  const targetColumnId = view.columns[1]?.columnId;
+  assert.ok(targetColumnId !== undefined);
+  await assert.rejects(
+    service.create(boardId, createInput(columnId, {
+      actionType: 'card.move',
+      actionConfig: { fromColumnId: '00000000-0000-4000-8000-000000000000' },
+      mapping: [
+        { target: 'cardId', source: 'body', path: 'cardId' },
+        { target: 'columnId', source: 'fixed', value: targetColumnId },
+      ],
+    }), { userId: 'admin-1', email: 'admin1@atlashub.com' }),
+    (error: unknown) => error instanceof ValidationError && error.fields.some((field) => field.field === 'actionConfig.fromColumnId'),
+  );
+  await assert.rejects(
+    service.create(boardId, createInput(columnId, {
+      actionType: 'card.create',
+      actionConfig: { fromColumnId: columnId },
+    }), { userId: 'admin-1', email: 'admin1@atlashub.com' }),
+    (error: unknown) => error instanceof ValidationError,
+  );
+  const automation = await service.create(boardId, createInput(columnId, {
+    actionType: 'card.move',
+    actionConfig: { fromColumnId: columnId },
+    mapping: [
+      { target: 'cardId', source: 'body', path: 'cardId' },
+      { target: 'columnId', source: 'fixed', value: targetColumnId },
+    ],
+  }), { userId: 'admin-1', email: 'admin1@atlashub.com' });
+  await assert.rejects(
+    service.update(boardId, automation.automation.automationId, { actionType: 'card.create' }, { userId: 'admin-1', email: 'admin1@atlashub.com' }),
+    (error: unknown) => error instanceof ValidationError,
+  );
+  const updated = await service.update(boardId, automation.automation.automationId, {
+    actionType: 'card.create',
+    actionConfig: {},
+    mapping: [
+      { target: 'columnId', source: 'fixed', value: columnId },
+      { target: 'title', source: 'body', path: 'title', required: true },
+    ],
+  }, { userId: 'admin-1', email: 'admin1@atlashub.com' });
+  assert.equal(updated.actionConfig['fromColumnId'], undefined);
+});
+
+test('card.move expectedColumnId condition rejects concurrent column change atomically', async () => {
+  const { boardService, boardId, columnId } = await setup();
+  const view = await boardService.getBoard(boardId);
+  const targetColumnId = view.columns[1]?.columnId;
+  assert.ok(targetColumnId !== undefined);
+  const card = await boardService.createCard(boardId, { columnId: targetColumnId, title: 'Movida antes' }, 'admin-1');
+  await assert.rejects(
+    boardService.moveCard(boardId, card.cardId, { columnId: targetColumnId, position: 0 }, 'admin-1', '', undefined, columnId),
+    (error: unknown) => error instanceof BoardConflictError,
+  );
+  const after = await boardService.getBoard(boardId);
+  assert.equal(after.cards.find((item) => item.cardId === card.cardId)?.columnId, targetColumnId);
 });
 
 test('update clears description when null is sent', async () => {

@@ -81,7 +81,7 @@ export interface AutomationExecution {
   readonly status: 'success' | 'failed';
   readonly httpStatus: number;
   readonly cardId?: string;
-  readonly operation?: 'created' | 'updated' | 'moved' | 'archived' | 'failed';
+  readonly operation?: 'created' | 'updated' | 'moved' | 'archived' | 'skipped' | 'failed';
   readonly requestId?: string;
   readonly idempotencyKeyHash: string;
   readonly requestPreview?: Readonly<Record<string, unknown>>;

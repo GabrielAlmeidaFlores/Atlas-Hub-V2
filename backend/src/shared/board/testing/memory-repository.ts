@@ -1,4 +1,5 @@
 import type { Board, BoardNotificationRule } from '../types.js';
+import { BoardConflictError } from '../errors.js';
 import type {
   BoardCardMoveUpdate,
   BoardItemRecord,
@@ -110,6 +111,14 @@ export class MemoryBoardRepository implements BoardRepository {
     for (const update of updates) {
       const current = board.get(update.itemKey);
       if (current === undefined) throw new Error('Card não encontrado');
+      if (update.expectedColumnId !== undefined) {
+        const record = current as unknown as Record<string, unknown>;
+        const isExpectedColumn = record['columnId'] === update.expectedColumnId;
+        const isNotArchived = record['archivedAt'] === undefined;
+        const isNotRemoved = record['removedAt'] === undefined;
+        const canMove = isExpectedColumn && isNotArchived && isNotRemoved;
+        if (!canMove) throw new BoardConflictError('Card alterado durante o movimento');
+      }
     }
     for (const update of updates) {
       const current = board.get(update.itemKey);

@@ -25,6 +25,27 @@ O endpoint aceita somente `POST` em `/automations/{automationId}` para o token c
 
 O `card.upsert` usa `cardId` opcional: se o card existir, atualiza; se não existir ou não for informado, cria. `columnId` e `title` são obrigatórios no mapeamento para permitir a criação.
 
+### Filtro de coluna de origem em `card.move`
+
+`card.move` aceita `actionConfig.fromColumnId` opcional (UUID de coluna ativa do board). Quando configurado, a automação só move o card se ele estiver atualmente nessa coluna:
+
+```json
+{
+  "actionType": "card.move",
+  "actionConfig": { "fromColumnId": "<uuid-da-coluna-de-origem>" },
+  "mapping": [
+    { "target": "cardId", "source": "body", "path": "body.message.metadata.cardId", "required": true },
+    { "target": "columnId", "source": "fixed", "value": "<uuid-da-coluna-destino>" }
+  ]
+}
+```
+
+- Sem `fromColumnId`: comportamento anterior (move de qualquer coluna).
+- `fromColumnId` só é permitido para `card.move`; UUID inválido, coluna inexistente/arquivada ou uso em outra ação retorna `400 VALIDATION_ERROR` com campo `actionConfig.fromColumnId`.
+- Ordem de validação: card/destino primeiro (`404 CARD_NOT_FOUND`/`400` de `columnId`), depois a origem. Se o card estiver fora da origem, retorna HTTP `200` com `operation: "skipped"` e `result.reason = "SOURCE_COLUMN_MISMATCH"`; se a coluna de origem estiver arquivada/ausente, `SOURCE_COLUMN_UNAVAILABLE`. O card não é movido.
+- `operation: "skipped"` é registrado na execução/idempotência e não deve entrar em retry; replay da mesma `Idempotency-Key` retorna o mesmo resultado.
+- Alterar `actionConfig` altera o hash de idempotência; uma chave antiga reutilizada com o payload/config anterior pode retornar `409 IDEMPOTENCY_KEY_REUSED`.
+
 ## Mapeamento do payload
 
 Cada regra de mapeamento tem `target` e `source`:
@@ -73,6 +94,24 @@ HTTP `200 OK`.
 }
 ```
 
+Quando `card.move` é ignorado por filtro de origem, a resposta continua HTTP `200`:
+
+```json
+{
+  "executionId": "uuid",
+  "status": "success",
+  "action": "card.move",
+  "operation": "skipped",
+  "cardId": "uuid",
+  "result": {
+    "skipped": true,
+    "reason": "SOURCE_COLUMN_MISMATCH",
+    "currentColumnId": "uuid",
+    "expectedSourceColumnId": "uuid"
+  }
+}
+```
+
 ## Resposta de erro
 
 ```json
@@ -90,7 +129,7 @@ HTTP `200 OK`.
 
 | HTTP | Código | Quando |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | payload/mapeamento inválido, `Idempotency-Key` ausente, coluna inválida (`field: columnId`), campo de template inválido |
+| 400 | `VALIDATION_ERROR` | payload/mapeamento inválido, `Idempotency-Key` ausente, coluna inválida (`field: columnId`), campo de template inválido, `actionConfig.fromColumnId` inválido/ausente/arquivado ou usado em ação diferente de `card.move` |
 | 401 | `UNAUTHORIZED` | handler chamado sem contexto de autenticação de automação |
 | 403 | API Gateway deny | token ausente, inválido, expirado ou fora do escopo da automação (custom authorizer nega antes do handler) |
 | 403 | `AUTOMATION_DISABLED` | automação desativada |

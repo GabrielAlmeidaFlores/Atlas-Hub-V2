@@ -10,6 +10,7 @@ import { BoardConflictError, BoardForbiddenError, BoardNotFoundError } from './e
 import { createLogger } from '../core/logger.js';
 import type {
   BoardRepository,
+  BoardCardMoveUpdate,
   BoardCardRecord,
   BoardColumnRecord,
   BoardItemRecord,
@@ -777,33 +778,39 @@ export class BoardService {
     userId: string,
     userEmail = '',
     automation?: BoardAutomationActor,
+    expectedColumnId?: string,
   ): Promise<BoardCard> {
     const resolved = await this.resolveCardMove(boardId, cardId, input);
     const { card, target, index, description } = resolved;
     const timestamp = now();
     const ordered = [...target];
     ordered.splice(index, 0, card);
-    await Promise.all(ordered.map((item, position) => {
-      if (item.position === position) return Promise.resolve();
-      return this.repository.updateItem(boardId, item.itemKey, {
-        position,
-        updatedAt: timestamp,
-        updatedBy: userId,
-      });
-    }));
-    await this.touchBoard(boardId, timestamp);
     const history = description.length === 0
       ? card.history
       : this.appendCardHistory(card, historyEntry('moved', description, userId, userEmail, timestamp, automation));
-    const updated = await this.repository.updateItem(boardId, card.itemKey, {
+    const updates: BoardCardMoveUpdate[] = [];
+    ordered.forEach((item, position) => {
+      const isMovedCard = item.cardId === cardId;
+      const isSamePosition = item.position === position;
+      if (!isMovedCard && isSamePosition) return;
+      updates.push({
+        itemKey: item.itemKey,
+        columnId: input.columnId,
+        position,
+        ...(isMovedCard && history !== undefined ? { history } : {}),
+        ...(isMovedCard && expectedColumnId !== undefined ? { expectedColumnId } : {}),
+      });
+    });
+    await this.repository.transactMoveCards(boardId, updates, userId, timestamp);
+    await this.touchBoard(boardId, timestamp);
+    return {
+      ...card,
       columnId: input.columnId,
       position: index,
-      ...(history !== undefined ? { history } : {}),
       updatedAt: timestamp,
       updatedBy: userId,
-    });
-    if (updated === null) throw new BoardNotFoundError('Card não encontrado');
-    return updated as BoardCardRecord;
+      ...(history !== undefined ? { history } : {}),
+    } as BoardCardRecord;
   }
 
   async moveCards(boardId: string, input: CardMoveBatchInput, userId: string, userEmail = ''): Promise<void> {

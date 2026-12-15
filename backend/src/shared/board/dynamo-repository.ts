@@ -7,8 +7,10 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { db } from '../db/index.js';
+import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
+import { ConditionalCheckFailedException, db } from '../db/index.js';
 import { Tables } from '../core/tables.js';
+import { BoardConflictError } from './errors.js';
 import type { Board, BoardNotificationRule } from './types.js';
 import type {
   BoardCardMoveUpdate,
@@ -203,28 +205,40 @@ export class DynamoBoardRepository implements BoardRepository {
     updatedAt: string,
   ): Promise<void> {
     if (updates.length === 0) return;
-    await db.send(new TransactWriteCommand({
-      TransactItems: updates.map((update) => ({
-        Update: {
-          TableName: Tables.BOARD_ITEMS,
-          Key: { boardId, itemKey: update.itemKey },
-          UpdateExpression: 'SET columnId = :columnId, #position = :position, updatedAt = :updatedAt, updatedBy = :updatedBy' +
-            (update.history !== undefined ? ', #history = :history' : ''),
-          ExpressionAttributeNames: {
-            '#position': 'position',
-            ...(update.history !== undefined ? { '#history': 'history' } : {}),
-          },
-          ExpressionAttributeValues: {
-            ':columnId': update.columnId,
-            ':position': update.position,
-            ':updatedAt': updatedAt,
-            ':updatedBy': userId,
-            ...(update.history !== undefined ? { ':history': update.history } : {}),
-          },
-          ConditionExpression: 'attribute_exists(itemKey)',
-        },
-      })),
-    }));
+    try {
+      await db.send(new TransactWriteCommand({
+        TransactItems: updates.map((update) => {
+          const hasExpected = update.expectedColumnId !== undefined;
+          return {
+            Update: {
+              TableName: Tables.BOARD_ITEMS,
+              Key: { boardId, itemKey: update.itemKey },
+              UpdateExpression: 'SET columnId = :columnId, #position = :position, updatedAt = :updatedAt, updatedBy = :updatedBy' +
+                (update.history !== undefined ? ', #history = :history' : ''),
+              ExpressionAttributeNames: {
+                '#position': 'position',
+                ...(update.history !== undefined ? { '#history': 'history' } : {}),
+              },
+              ExpressionAttributeValues: {
+                ':columnId': update.columnId,
+                ':position': update.position,
+                ':updatedAt': updatedAt,
+                ':updatedBy': userId,
+                ...(update.history !== undefined ? { ':history': update.history } : {}),
+                ...(hasExpected ? { ':expectedColumnId': update.expectedColumnId } : {}),
+              },
+              ConditionExpression: hasExpected
+                ? 'attribute_exists(itemKey) AND columnId = :expectedColumnId AND attribute_not_exists(archivedAt) AND attribute_not_exists(removedAt)'
+                : 'attribute_exists(itemKey)',
+            },
+          };
+        }),
+      }));
+    } catch (error) {
+      const isConflict = error instanceof ConditionalCheckFailedException || error instanceof TransactionCanceledException;
+      if (isConflict) throw new BoardConflictError('Card alterado durante o movimento');
+      throw error;
+    }
   }
 
   async deleteItem(boardId: string, itemKey: string): Promise<void> {

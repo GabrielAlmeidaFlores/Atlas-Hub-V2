@@ -45,6 +45,7 @@ interface AutomationForm {
   readonly description: string;
   readonly enabled: boolean;
   readonly actionType: BoardAutomationAction;
+  readonly fromColumnId: string;
   readonly mapping: readonly MappingDraft[];
   readonly idempotencySource: "header" | "body";
   readonly bodyPath: string;
@@ -84,6 +85,7 @@ function defaultForm(board: BoardView): AutomationForm {
     description: "",
     enabled: true,
     actionType: "card.create",
+    fromColumnId: "",
     mapping: defaultMapping(board, "card.create"),
     idempotencySource: "header",
     bodyPath: "",
@@ -97,6 +99,7 @@ function toDraft(automation: BoardAutomation): AutomationForm {
     description: automation.description ?? "",
     enabled: automation.enabled,
     actionType: automation.actionType,
+    fromColumnId: typeof automation.actionConfig?.["fromColumnId"] === "string" ? automation.actionConfig["fromColumnId"] : "",
     mapping: automation.mapping.map((rule) => ({
       target: rule.target,
       source: rule.source,
@@ -181,7 +184,7 @@ export function BoardAutomationPanel({ board }: { readonly board: BoardView }): 
   }
 
   function changeAction(actionType: BoardAutomationAction): void {
-    setForm((current) => ({ ...current, actionType, mapping: defaultMapping(board, actionType) }));
+    setForm((current) => ({ ...current, actionType, fromColumnId: "", mapping: defaultMapping(board, actionType) }));
   }
 
   function updateMapping(index: number, patch: Partial<MappingDraft>): void {
@@ -214,6 +217,7 @@ export function BoardAutomationPanel({ board }: { readonly board: BoardView }): 
         ...(form.description.trim().length > 0 ? { description: form.description.trim() } : {}),
         enabled: form.enabled,
         actionType: form.actionType,
+        actionConfig: form.actionType === "card.move" && form.fromColumnId.length > 0 ? { fromColumnId: form.fromColumnId } : {},
         mapping: toMappingPayload(form.mapping),
         idempotencyConfig: {
           source: form.idempotencySource,
@@ -394,7 +398,13 @@ export function BoardAutomationPanel({ board }: { readonly board: BoardView }): 
                       {automation.enabled ? "Ativa" : "Inativa"}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">{ACTION_LABELS[automation.actionType]} · {automation.rateLimitPerMinute} req/min</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {ACTION_LABELS[automation.actionType]}
+                    {automation.actionType === "card.move" && typeof automation.actionConfig?.["fromColumnId"] === "string"
+                      ? ` · ${board.columns.find((column) => column.columnId === automation.actionConfig["fromColumnId"])?.name ?? "origem configurada"} → ${board.columns.find((column) => column.columnId === automation.mapping.find((rule) => rule.target === "columnId")?.value)?.name ?? "destino"}`
+                      : ""}
+                    {" · "}{automation.rateLimitPerMinute} req/min
+                  </p>
                   {automation.description !== undefined && <p className="mt-1 text-xs text-foreground">{automation.description}</p>}
                   <p className="mt-2 font-mono text-[10px] text-muted-foreground">POST /automations/{automation.automationId}</p>
                 </div>
@@ -435,6 +445,17 @@ export function BoardAutomationPanel({ board }: { readonly board: BoardView }): 
             </select>
           </label>
           <label className="flex items-center gap-2 text-sm text-foreground"><input type="checkbox" checked={form.enabled} onChange={(event) => setForm((current) => ({ ...current, enabled: event.target.checked }))} /> Automação ativa</label>
+          {form.actionType === "card.move" && (
+            <label className="form-group">
+              <span className="form-label">Coluna de origem (opcional)</span>
+              <select className="field" value={form.fromColumnId} onChange={(event) => setForm((current) => ({ ...current, fromColumnId: event.target.value }))}>
+                <option value="">Qualquer coluna</option>
+                {board.columns.filter((column) => column.archivedAt === undefined).map((column) => (
+                  <option key={column.columnId} value={column.columnId}>{column.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">

@@ -19,6 +19,7 @@ export interface BoardCardMoveUpdate {
   readonly columnId: string;
   readonly position: number;
   readonly history?: readonly BoardCardHistoryEntry[];
+  readonly expectedColumnId?: string;
 }
 
 export type BoardItemRecord =

@@ -21,6 +21,10 @@ Itens `IDEMP#` com status `in_progress` e `leaseExpiresAt` expirado podem ser re
 - Logs da função `automationExecute` com `automationId`, `executionId`, `actionType`, `status`, `durationMs`, sem token nem payload sensível.
 - Execuções disponíveis em **Configurar quadro → Automação → Execuções**.
 - Respostas `400 VALIDATION_ERROR` incluem `fields` para localizar o mapeamento/campo inválido.
+- `operation: "skipped"` em `card.move` com `result.reason`:
+  - `SOURCE_COLUMN_MISMATCH`: o card não está na coluna configurada em `actionConfig.fromColumnId`; o card não foi movido (comportamento esperado, não é erro);
+  - `SOURCE_COLUMN_UNAVAILABLE`: a coluna de origem configurada foi arquivada/removida; reconfigure `actionConfig.fromColumnId`.
+- Ao alterar `actionConfig.fromColumnId`, confirme que não há execução/outbox pendente e valide com um card na coluna de origem e outro fora dela; replays de chaves antigas podem retornar `409 IDEMPOTENCY_KEY_REUSED`.
 
 ## Alarmes e monitoramento
 

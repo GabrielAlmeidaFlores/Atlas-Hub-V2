@@ -92,6 +92,10 @@ export interface AutomationTestResult {
   readonly action: BoardAutomationAction;
   readonly cardId?: string;
   readonly columnId?: string;
+  readonly skipped?: boolean;
+  readonly reason?: string;
+  readonly currentColumnId?: string;
+  readonly expectedSourceColumnId?: string;
   readonly changesPreview: readonly string[];
 }
 
