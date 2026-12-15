@@ -310,7 +310,7 @@ export function PanelBuilder({ open, board, dashboard, onClose, onSave }: {
   const summaryTitle = state.panelTitle.trim() || state.metricName.trim() || "Novo painel";
 
   return (
-    <Modal open={open} onOpenChange={(next) => { if (!next) onClose(); }} title="Novo painel" description="Monte uma métrica visual em poucos passos. O painel será salvo e aparecerá no dashboard." className="flex max-h-[calc(100vh-2rem)] max-w-5xl flex-col overflow-hidden">
+    <Modal open={open} onOpenChange={(next) => { if (!next) onClose(); }} title="Novo painel" description="Monte uma métrica visual em poucos passos. O painel será salvo e aparecerá no dashboard." size="5xl">
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
         {error !== null && <div className="rounded-[7px] border border-status-danger-border bg-status-danger-subtle p-3 text-xs text-status-danger">{error}</div>}

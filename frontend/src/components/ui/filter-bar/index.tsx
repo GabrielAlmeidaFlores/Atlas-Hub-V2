@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import { Select } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Input } from "@/components/ui/field";
 
 export interface SelectFilterField {
   type: "select";
@@ -77,7 +78,8 @@ export function FilterBar({
                     { value: "all", label: field.allLabel ?? "Todos" },
                     ...field.options,
                   ]}
-                  className={`field h-9 py-1 text-xs ${field.width ?? "min-w-[130px]"}`}
+                  size="sm"
+                  className={field.width ?? "min-w-[130px]"}
                   ariaLabel={field.label}
                 />
               </div>
@@ -90,16 +92,18 @@ export function FilterBar({
                 <span className="text-[11px] font-medium tracking-normal text-muted-foreground">
                   {field.label}
                 </span>
-                <input
+                <Input
                   key={`${field.key}-${values[field.key] ?? ""}`}
-                  className={`field h-9 text-xs ${field.width ?? "w-[200px]"} ${field.mono === true ? "font-mono" : ""}`}
+                  aria-label={field.label}
+                  className={`h-9 py-1 text-xs ${field.width ?? "w-[200px]"} ${field.mono === true ? "font-mono" : ""}`}
                   placeholder={field.placeholder}
                   defaultValue={values[field.key] ?? ""}
                   onBlur={(e) => {
                     onChange(field.key, e.target.value);
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") onChange(field.key, e.currentTarget.value);
+                    if (e.key === "Enter")
+                      onChange(field.key, e.currentTarget.value);
                   }}
                 />
               </div>
@@ -114,7 +118,7 @@ export function FilterBar({
               <DatePicker
                 value={values[field.key] ?? ""}
                 onValueChange={(value) => onChange(field.key, value)}
-                className={`field h-9 text-xs ${field.width ?? "w-[140px]"}`}
+                className={`h-9 py-1 text-xs ${field.width ?? "w-[140px]"}`}
                 ariaLabel={field.label}
               />
             </div>

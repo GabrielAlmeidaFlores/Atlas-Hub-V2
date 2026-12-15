@@ -9,7 +9,12 @@ interface TooltipProps {
   readonly className?: string;
 }
 
-export function Tooltip({ content, children, side = "top", className }: TooltipProps): ReactNode {
+export function Tooltip({
+  content,
+  children,
+  side = "top",
+  className,
+}: TooltipProps): ReactNode {
   if (content === "") return children;
 
   return (
@@ -21,8 +26,8 @@ export function Tooltip({ content, children, side = "top", className }: TooltipP
             side={side}
             sideOffset={6}
             className={cn(
-              "z-50 max-w-xs break-all border border-border bg-navy px-2.5 py-1.5 text-xs font-medium text-white shadow-sm",
-              "rounded-[8px] animate-in fade-in-0 zoom-in-95",
+              "z-50 max-w-xs break-all border border-border bg-navy px-2.5 py-1.5 text-xs font-medium text-white shadow-modal",
+              "rounded-md data-[state=delayed-open]:animate-popover-in data-[state=instant-open]:animate-popover-in data-[state=closed]:animate-popover-out",
               className,
             )}
           >

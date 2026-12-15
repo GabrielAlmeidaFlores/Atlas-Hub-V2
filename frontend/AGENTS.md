@@ -11,7 +11,7 @@ React 18, Vite, React Router, Tailwind 3, Amplify Auth (Cognito), TypeScript.
 - Builds de PRD/CI devem usar `VITE_MODE=production` (já nos workflows).
 - Chamadas HTTP só via `src/services/api.ts` (Bearer Cognito).
 - Upload S3 só via `src/lib/upload.ts` (presign API + PUT). Abrir docs via `src/lib/documents.ts` (`POST /documentos/download-url`).
-- Design: `DESIGN.md` — radius 0, Poppins, `status-*`, navy `#1B2B5E`, gold `#C49020`.
+- Design: `DESIGN.md` — Roboto, raios 4/6/8/9999, `status-*`, navy `#1B2B5E`, gold `#C49020`.
 - Features em `src/features/<portal>/<domínio>/page/`. Shared UI em `src/components/`.
 - Não usar `useMemo`/`useCallback` por padrão; seguir padrões já existentes no repo.
 

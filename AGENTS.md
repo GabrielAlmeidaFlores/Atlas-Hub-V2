@@ -36,5 +36,5 @@ Leia o `AGENTS.md` da pasta em que estiver trabalhando antes de editar.
 - Upload: presign PUT → S3 → persistir `location`. Download: `POST /documentos/download-url` → GET S3.
 - Equipe editável no wizard/editar; mínimo 1 membro na submissão.
 - Aprovar exige checklist completo no body da API.
-- UI segue `frontend/DESIGN.md` (radius 0, Poppins, tokens `status-*`, navy/gold).
+- UI segue `frontend/DESIGN.md` (Roboto, raios 4/6/8/9999, tokens `status-*`, navy/gold).
 - Docs (`README`, `docs/SCOPE`, `pending`) atualizados se a fronteira de produto mudar.

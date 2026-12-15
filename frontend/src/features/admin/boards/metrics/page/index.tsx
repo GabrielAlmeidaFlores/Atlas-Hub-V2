@@ -438,7 +438,7 @@ export default function BoardMetricsPage(): ReactNode {
       </Modal>
       <PanelBuilder open={builderOpen} board={data.board} dashboard={dashboard} onClose={() => setBuilderOpen(false)} onSave={saveNewPanel} />
 
-      <Modal open={advancedOpen} onOpenChange={setAdvancedOpen} title="Documento avançado do dashboard" description="Use o JSON descritivo para criar métricas, filtros, fórmulas e layouts complexos." className="max-h-[90vh] max-w-5xl overflow-y-auto">
+      <Modal open={advancedOpen} onOpenChange={setAdvancedOpen} title="Documento avançado do dashboard" description="Use o JSON descritivo para criar métricas, filtros, fórmulas e layouts complexos." size="5xl">
         <div className="space-y-3">
           {advancedError !== null && <div className="rounded-[7px] border border-status-danger-border bg-status-danger-subtle p-3 text-xs text-status-danger">{advancedError}</div>}
           <textarea className="min-h-[55vh] w-full resize-y rounded-[7px] border border-border bg-slate-950 p-4 font-mono text-[11px] leading-relaxed text-slate-200 outline-none focus:border-navy" value={advancedText} onChange={(event) => setAdvancedText(event.target.value)} spellCheck={false} />

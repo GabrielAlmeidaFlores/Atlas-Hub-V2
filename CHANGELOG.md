@@ -12,6 +12,19 @@ Este arquivo contém apenas o resumo e os metadados de cada entrega. Decisões t
 - Commits ainda não publicados devem ser indicados como `pendente`.
 - A descrição deve caber em poucos parágrafos e explicar apenas o resultado entregue ou planejado.
 
+## [Não lançado] — Padronização de UI/UX do frontend
+
+- **Status:** implementação parcial no working tree; pendente de validação visual, revisão, commit e deploy.
+- **Data do plano:** 2026-12-15.
+- **Branch:** `master`/`develop` (prevista).
+- **Commits:** pendente.
+- **Autor:** Gabriel Almeida Flores.
+- **Plano completo:** [docs/implementation-plan/2026-12-15-padronizacao-ui-ux-frontend.md](docs/implementation-plan/2026-12-15-padronizacao-ui-ux-frontend.md)
+
+### Resumo
+
+Adota a Decisão 0 (Roboto, raios 4/6/8/9999, labels em caixa normal), corrige tokens/Tailwind e animações, cria/porta primitivas (`Button`, `IconButton`, `Field`/`Input`/`Textarea`, `Card`, `Badge`, `Alert`, `FormSection`, `SegmentedControl`, `ToggleChip`, `NavButton`, `Popover`, `CodeBlock`/`CodeInline`/`CodeTextarea`, `DetailList`/`DetailRow`), refatora `Modal`/`DatePicker`/`FilterBar`/notificações/pickers, migra selects e formulários críticos (automação, investidores, qualificação, card-modal) e adiciona testes de primitivas. A migração de todos os controles crus restantes e a validação visual ficam registradas como pendências no plano/implementação.
+
 ## [Não lançado] — Filtro de coluna de origem em `card.move`
 
 - **Status:** implementado no working tree; pendente de commit e deploy.

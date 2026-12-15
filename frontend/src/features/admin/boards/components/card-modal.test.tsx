@@ -20,7 +20,14 @@ describe("CardModal", () => {
   beforeEach(() => {
     mocked.createCard.mockResolvedValue(makeBoardView().cards[0]!);
     mocked.updateCard.mockResolvedValue(makeBoardView().cards[0]!);
-    mocked.createLabel.mockResolvedValue({ boardId: "board-1", labelId: "label-2", name: "Nova", color: "blue", createdAt: "2026-10-27T10:00:00.000Z", updatedAt: "2026-10-27T10:00:00.000Z" });
+    mocked.createLabel.mockResolvedValue({
+      boardId: "board-1",
+      labelId: "label-2",
+      name: "Nova",
+      color: "blue",
+      createdAt: "2026-10-27T10:00:00.000Z",
+      updatedAt: "2026-10-27T10:00:00.000Z",
+    });
     mocked.listCardIntegrationDeliveries.mockResolvedValue({ items: [] });
   });
 
@@ -36,18 +43,27 @@ describe("CardModal", () => {
         onSaved={onSaved}
       />,
     );
-    fireEvent.change(screen.getByLabelText("Título"), { target: { value: "Novo lead" } });
-    fireEvent.change(screen.getByLabelText("Empresa"), { target: { value: "Atlas" } });
+    fireEvent.change(screen.getByLabelText("Título"), {
+      target: { value: "Novo lead" },
+    });
+    fireEvent.change(screen.getByLabelText("Empresa"), {
+      target: { value: "Atlas" },
+    });
     fireEvent.focus(screen.getByPlaceholderText(/Buscar ou criar label/));
     fireEvent.click(screen.getByRole("button", { name: /Quente/i }));
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await waitFor(() => expect(mocked.createCard).toHaveBeenCalledWith("board-1", expect.objectContaining({
-      title: "Novo lead",
-      columnId: "col-1",
-      templateId: "template-1",
-      labelIds: ["label-1"],
-      fieldValues: { "field-1": "Atlas" },
-    })));
+    await waitFor(() =>
+      expect(mocked.createCard).toHaveBeenCalledWith(
+        "board-1",
+        expect.objectContaining({
+          title: "Novo lead",
+          columnId: "col-1",
+          templateId: "template-1",
+          labelIds: ["label-1"],
+          fieldValues: { "field-1": "Atlas" },
+        }),
+      ),
+    );
     expect(onSaved).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
   });
@@ -63,11 +79,19 @@ describe("CardModal", () => {
         onSaved={onSaved}
       />,
     );
-    fireEvent.change(screen.getByLabelText("Título"), { target: { value: "Marivaldo editado" } });
+    fireEvent.change(screen.getByLabelText("Título"), {
+      target: { value: "Marivaldo editado" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await waitFor(() => expect(mocked.updateCard).toHaveBeenCalledWith("board-1", "card-1", expect.objectContaining({
-      title: "Marivaldo editado",
-    })));
+    await waitFor(() =>
+      expect(mocked.updateCard).toHaveBeenCalledWith(
+        "board-1",
+        "card-1",
+        expect.objectContaining({
+          title: "Marivaldo editado",
+        }),
+      ),
+    );
     expect(onSaved).toHaveBeenCalled();
   });
 
@@ -114,8 +138,14 @@ describe("CardModal", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    expect(screen.getByLabelText("Título")).toHaveClass("border-status-danger");
-    expect(screen.getByRole("alert")).toHaveTextContent("Corrija os campos destacados");
+    expect(screen.getByLabelText("Título")).toHaveClass("field-error");
+    expect(screen.getByLabelText("Título")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Corrija os campos destacados",
+    );
     expect(screen.getByText("Informe o título do card")).toBeInTheDocument();
   });
 
@@ -130,9 +160,18 @@ describe("CardModal", () => {
         onSaved={onSaved}
       />,
     );
-    fireEvent.change(screen.getByPlaceholderText(/Buscar ou criar label/), { target: { value: "Nova" } });
-    fireEvent.click(screen.getByRole("button", { name: /Criar e selecionar/i }));
-    await waitFor(() => expect(mocked.createLabel).toHaveBeenCalledWith("board-1", { name: "Nova", color: "blue" }));
+    fireEvent.change(screen.getByPlaceholderText(/Buscar ou criar label/), {
+      target: { value: "Nova" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Criar e selecionar/i }),
+    );
+    await waitFor(() =>
+      expect(mocked.createLabel).toHaveBeenCalledWith("board-1", {
+        name: "Nova",
+        color: "blue",
+      }),
+    );
     expect((await screen.findAllByText("Nova")).length).toBeGreaterThan(0);
     expect(onSaved).toHaveBeenCalled();
   });

@@ -10,9 +10,9 @@ Espelha o system design do **PULSE-IPS**. Só a marca Atlas muda (navy/gold + lo
 
 ## Regras de UI
 
-1. **Radius 0** em chrome de produto (sidebar, tabelas, inputs, badges, dialogs).
-2. **Poppins** como fonte única.
-3. Labels de UI em **uppercase + tracking-widest**.
+1. **Raios:** `sm=4px` (checkbox/opções/código inline), `md=6px` (badges/menus/blocos de código), `default=8px` (cards/inputs/modais), `full=9999px` (avatar/dot/pill/trilho).
+2. **Roboto** como fonte de produto; Montserrat apenas na exceção decorativa da landing.
+3. Labels de formulário em caixa normal (`text-[12px] font-medium text-muted-foreground`).
 4. Status via tokens `status-success|warning|danger|info` — não usar `emerald`/`orange`/`blue`/`amber` soltos.
 5. Superfícies: `bg-muted`, `border-border`, `text-foreground`, `text-muted-foreground` — evitar hex cinza ad hoc (`#E5E7EB`, `#F9FAFB`, etc.).
 6. KPIs com `StatCard` (`border-l-4`) ou `kpi-strip`.
@@ -23,9 +23,13 @@ Espelha o system design do **PULSE-IPS**. Só a marca Atlas muda (navy/gold + lo
 
 ## Status da paridade (2026-07-17)
 
-Alinhado ao chrome PULSE: radius 0, Poppins, tokens `status-*`, shells `h-14`/`h-12`, `FilterBar`/`DataTable`, KPIs `border-l-4`, LP `lp-*`.
+Alinhado ao chrome de produto: Roboto, raios 4/6/8/9999, tokens `status-*`, shells `h-14`/`h-12`, `FilterBar`/`DataTable`, KPIs `border-l-4`, LP `lp-*`.
 
 **Mantido de propósito (marca Atlas):** navy `#1B2B5E`, gold `#C49020`, logos.
+
+**Exceções intencionais:** landing (`lp-*` e composição própria), cartões de opção locais da qualificação, gráficos/dados e blocos de código (`CodeBlock`/`CodeInline`/`CodeTextarea`), botões estruturais de arraste do board.
+
+**Motion:** controles 150ms; modais/overlays 200ms entrada (`cubic-bezier(0.16, 1, 0.3, 1)`) / 150ms saída; popovers/selects/menus 160ms/120ms; `.animate-in` 220ms; progresso 300ms; `prefers-reduced-motion` respeitado.
 
 **Diferenças estruturais aceitas (não são estilo de produto):** Vite+RR vs Next; toasts próprios vs `sonner`; Tailwind 3 vs 4.
 

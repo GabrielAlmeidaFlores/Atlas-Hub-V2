@@ -469,7 +469,7 @@ export function BoardSettings({ open, board, onClose, onSaved }: BoardSettingsPr
   }
 
   return (
-    <Modal open={open} onOpenChange={(next) => { if (!next) void requestClose(); }} title="Configurar quadro" className="flex max-h-[90vh] max-w-3xl flex-col overflow-hidden transition-[width,max-height,max-width] duration-200 ease-out">
+    <Modal open={open} onOpenChange={(next) => { if (!next) void requestClose(); }} title="Configurar quadro" size="3xl">
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="mb-5 flex shrink-0 gap-1 overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {([
