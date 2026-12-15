@@ -84,6 +84,7 @@ export async function buildIntegrationPayload(
     occurredAt: event.occurredAt ?? new Date().toISOString(),
     board: { id: board.board.boardId, name: board.board.name },
     card,
+    metadata: { cardId: event.cardId },
     ...(event.actorLabel !== undefined ? { actor: { label: event.actorLabel } } : {}),
   };
 }
