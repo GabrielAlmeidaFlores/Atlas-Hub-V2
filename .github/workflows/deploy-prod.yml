@@ -183,6 +183,9 @@ jobs:
           VITE_MODE:                 production
           VITE_WHATSAPP_NUMBER:      ${{ vars.VITE_WHATSAPP_NUMBER }}
           VITE_META_PIXEL_ID:        ${{ vars.VITE_META_PIXEL_ID }}
+          VITE_LINKEDIN_PARTNER_ID:  ${{ vars.VITE_LINKEDIN_PARTNER_ID }}
+          VITE_LINKEDIN_CONVERSION_ID: ${{ vars.VITE_LINKEDIN_CONVERSION_ID }}
+          VITE_LINKEDIN_QUALIFICATION_CONVERSION_ID: ${{ vars.VITE_LINKEDIN_QUALIFICATION_CONVERSION_ID }}
         run: yarn build
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4

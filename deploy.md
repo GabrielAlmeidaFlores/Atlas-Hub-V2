@@ -83,6 +83,15 @@ Após o primeiro deploy, configure o repositório para auto-deploy:
 | `VITE_AWS_REGION` | `sa-east-1` |
 | `AMPLIFY_APP_ID` | ID gerado no setup (ex: `d1abc123xyz`) |
 | `ADMIN_MASTER_EMAIL` | E-mail do admin master |
+| `VITE_META_PIXEL_ID` | Pixel ID da Meta (produção) |
+| `VITE_LINKEDIN_PARTNER_ID` | Partner ID da LinkedIn Insight Tag (produção) |
+| `VITE_LINKEDIN_CONVERSION_ID` | Conversion ID da conversão de lead do diagnóstico (produção) |
+| `VITE_LINKEDIN_QUALIFICATION_CONVERSION_ID` | Conversion ID opcional da conclusão da qualificação (produção) |
+| `VITE_LINKEDIN_PARTNER_ID_DEV` | Partner ID da Insight Tag para homologação (opcional) |
+| `VITE_LINKEDIN_CONVERSION_ID_DEV` | Conversion ID de lead para homologação (opcional) |
+| `VITE_LINKEDIN_QUALIFICATION_CONVERSION_ID_DEV` | Conversion ID de qualificação para homologação (opcional) |
+
+As conversões do LinkedIn só são disparadas quando o respectivo Conversion ID estiver configurado. Os IDs são criados no LinkedIn Campaign Manager.
 
 ### Alertas operacionais
 

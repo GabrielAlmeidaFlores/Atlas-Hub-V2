@@ -187,6 +187,9 @@ jobs:
           VITE_AWS_REGION:           ${{ vars.AWS_REGION }}
           VITE_MODE:                 production
           VITE_WHATSAPP_NUMBER:      ${{ vars.VITE_WHATSAPP_NUMBER }}
+          VITE_LINKEDIN_PARTNER_ID:  ${{ vars.VITE_LINKEDIN_PARTNER_ID_DEV }}
+          VITE_LINKEDIN_CONVERSION_ID: ${{ vars.VITE_LINKEDIN_CONVERSION_ID_DEV }}
+          VITE_LINKEDIN_QUALIFICATION_CONVERSION_ID: ${{ vars.VITE_LINKEDIN_QUALIFICATION_CONVERSION_ID_DEV }}
         run: yarn build
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4

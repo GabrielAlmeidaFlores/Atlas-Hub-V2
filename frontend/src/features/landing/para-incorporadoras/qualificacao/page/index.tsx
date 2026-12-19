@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, CheckCircle2, ShieldCheck } from "lucide-react";
 import { MarketingShell } from "@/features/landing/components/marketing-shell";
 import { api, getApiErrorMessage } from "@/services/api";
 import { trackMetaEvent } from "@/lib/meta-pixel";
+import { trackLinkedInConversion } from "@/lib/linkedin-insight";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
@@ -207,6 +208,7 @@ export default function ParaIncorporadorasQualificacaoPage(): ReactNode {
       trackMetaEvent("CompleteRegistration", {
         content_name: "Qualificacao de captacao",
       });
+      trackLinkedInConversion("qualification");
       setFinished(true);
     } catch (err) {
       setError(getApiErrorMessage(err));
